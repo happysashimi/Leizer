@@ -1,5 +1,7 @@
 # Leizer v0.0.1: Terms of Use and Disclaimer
 
+*Last updated: 18 December 2026*
+
 By installing or using Leizer ("the app"), you agree to these terms. If you don't agree, don't use the app. The app asks you to accept these terms the first time it starts.
 
 ## 1. The lyrics ain't ours
@@ -68,6 +70,10 @@ To retrieve lyrics, the app sends the currently playing song's title, artist, an
 The app also samples your screen approximately once per second at low resolution to determine suitable text colours.
 
 **These screen samples are processed locally. Leizer does not save or transmit them.**
+
+To colour the "now playing" bar by player (Spotify, YouTube and so on), the app reads the names of your open browser tabs to find the one playing the song. This also happens only on your computer; tab names are never saved or sent anywhere.
+
+Leizer saves a few files on your computer only: your timing fixes per song, your colour mode, and an error log if something goes wrong.
 
 Additionally:
 
