@@ -283,6 +283,7 @@ function updateTray(status = tray?._status || 'Waiting for music…') {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: status, enabled: false },
+      ...(hotkeysTaken.length ? [{ label: `Hotkeys not working (another program has them): ${hotkeysTaken.join(', ')}`, enabled: false }] : []),
       { type: 'separator' },
       { label: visible ? 'Hide overlay\tCtrl+Alt+L' : 'Show overlay\tCtrl+Alt+L', click: toggle },
       { type: 'separator' },
@@ -342,6 +343,28 @@ function updateTray(status = tray?._status || 'Waiting for music…') {
 
 function toggleClean() {
   setSetting('clean', !settings.clean, settings.clean ? 'Clean mode off' : 'Clean mode on: swearing and slurs are censored');
+}
+
+// Hotkeys. Another program can own a combo first (Intel graphics uses Ctrl+Alt+arrows to rotate
+// the screen), and then it silently doesn't work: so say which ones failed. The tray menu still works.
+const HOTKEYS = [
+  ['Control+Alt+L', () => toggle()],
+  ['Control+Alt+S', () => tap()],
+  ['Control+Alt+Left', () => nudge(-0.5)],
+  ['Control+Alt+Right', () => nudge(0.5)],
+  ['Control+Alt+R', () => resetSync()],
+  ['Control+Alt+C', () => cycleColorMode()],
+  ['Control+Alt+N', () => nextMatch()],
+  ['Control+Alt+X', () => toggleClean()],
+];
+let hotkeysTaken = [];
+function registerHotkeys() {
+  hotkeysTaken = HOTKEYS.filter(([keys, fn]) => !globalShortcut.register(keys, fn)).map(([keys]) => keys.replace('Control', 'Ctrl').replace('Left', '←').replace('Right', '→'));
+  if (hotkeysTaken.length) {
+    console.error('hotkeys taken by another program:', hotkeysTaken.join(', '));
+    setTimeout(() => toast(`Taken by another program: ${hotkeysTaken.join(', ')} (use the tray menu)`), 2500);
+    updateTray();
+  }
 }
 
 // the installed app ships the terms as a .txt (opens in Notepad); from source, the .md
@@ -426,14 +449,7 @@ app.whenReady().then(() => {
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
   tray.on('click', toggle);
   updateTray();
-  globalShortcut.register('Control+Alt+L', toggle);
-  globalShortcut.register('Control+Alt+S', tap);
-  globalShortcut.register('Control+Alt+Left', () => nudge(-0.5));
-  globalShortcut.register('Control+Alt+Right', () => nudge(0.5));
-  globalShortcut.register('Control+Alt+R', resetSync);
-  globalShortcut.register('Control+Alt+C', cycleColorMode);
-  globalShortcut.register('Control+Alt+N', nextMatch);
-  globalShortcut.register('Control+Alt+X', toggleClean);
+  registerHotkeys();
   startBridge();
   setInterval(sampleScreen, 1000);
 });
