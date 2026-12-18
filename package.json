@@ -1,0 +1,52 @@
+{
+  "name": "leizer",
+  "productName": "Leizer v1",
+  "version": "1.0.0",
+  "description": "Lyrics overlay for whatever is playing, typed across your screen",
+  "author": "happysashimi",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:bridge": "powershell -ExecutionPolicy Bypass -File build-bridge.ps1",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.leizer.v1",
+    "productName": "Leizer v1",
+    "artifactName": "Leizer-v1-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lyrics.js",
+      "source.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "bridge/media_bridge",
+        "to": "bridge"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "renderer/app.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Leizer v1",
+      "runAfterFinish": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,0 +1,454 @@
+﻿// Renders lyric lines at random spots, typing them in letter by letter.
+//  - "(backing vocals)" and repeated vocables ("ah", "ey-ya") become smaller boxes of their own
+//  - repeated words/phrases ("stay, stay, stay") step across the screen, spaced by their length
+//  - words that "say the title" are highlighted
+//  - "♪" lines and the final line sit dead center; the song's name closes the song
+//  - each box picks light or dark ink depending on what's behind it
+const T = window.LyricText;
+const C = window.LyricColor;
+const stage = document.getElementById('stage');
+const caption = document.getElementById('caption');
+
+let media = null;                  // latest state from the media bridge
+let lyrics = null;                 // { lines: [{time, text}], source, title }
+let sync = { scale: 1, shift: 0 }; // per-song timing: lyricTime = scale*songTime + shift
+let backdrop = null;               // { w, h, lum, rgb, palette } tiny map of the screen, its 3 main colours
+let colorMode = 'legacy';          // colour theory mode, from the tray (Ctrl+Alt+C cycles)
+let scheme = null;                 // { hue, bar } for the whole screen in colour-theory modes
+let songRate = null;               // this song's usual seconds per (weighted) letter
+let bgSet = new Set();             // background phrases found by the whole-song scan
+let shownIndex = -1;
+let lastPos = 0;
+let lastLineIndex = -1;            // index of the final sung line
+const MAX_ON_SCREEN = 3;
+
+window.bridge.on('media', (s) => {
+  const songChanged = !media || !s || s.title !== media.title || s.artist !== media.artist;
+  media = s;
+  if (songChanged) caption.style.removeProperty('--src'); // until we know the new player
+  if (songChanged && s && s.title) showCaption(`♪ ${s.title}${s.artist ? ' — ' + s.artist : ''}`);
+});
+window.bridge.on('lyrics', (l) => {
+  lyrics = l;
+  bgSet = l ? T.findBackgroundPhrases(l.lines) : new Set();
+  lastLineIndex = l ? l.lines.findLastIndex((x) => x.text && !T.isNote(x.text)) : -1;
+  songRate = l ? singingRate(l.lines) : null;
+  clearAll(); // null = still searching, or nothing found
+});
+window.bridge.on('sync', (v) => { sync = v; });
+window.bridge.on('toast', (t) => showCaption(t));
+window.bridge.on('backdrop', (b) => { backdrop = b; updateScheme(); });
+window.bridge.on('colormode', (m) => {
+  colorMode = m;
+  document.documentElement.classList.toggle('gay', m === 'gay'); // rainbow, all handled in CSS
+  updateScheme();
+});
+
+// One colour scheme for the screen: the text's tint, the loading flash / title words, and the bar.
+// Legacy keeps the bar on the player's colour (green Spotify, red YouTube...).
+function updateScheme() {
+  scheme = C.schemeFor(colorMode, backdrop && backdrop.palette, screenAverage());
+  if (scheme) caption.style.setProperty('--bar', scheme.bar);
+  else caption.style.removeProperty('--bar');
+}
+function screenAverage() {
+  if (!backdrop || !backdrop.rgb) return null;
+  const px = backdrop.rgb;
+  let r = 0, g = 0, b = 0;
+  for (let i = 0; i < px.length; i += 3) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
+  const n = px.length / 3;
+  return { r: r / n, g: g / n, b: b / n };
+}
+// color of the bar on the "now playing" note: green Spotify, red YouTube, grey Apple, purple unknown
+window.bridge.on('source', (src) => caption.style.setProperty('--src', src.color));
+
+// ---------- timing ----------
+
+function songPosition() {
+  if (!media) return 0;
+  let pos = media.position;
+  if (media.playing && media.updatedAt) pos += (Date.now() - media.updatedAt) / 1000;
+  if (media.duration) pos = Math.min(pos, media.duration);
+  return sync.scale * pos + sync.shift;
+}
+
+function indexAt(pos) {
+  const lines = lyrics.lines;
+  let lo = 0, hi = lines.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].time <= pos) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return ans;
+}
+
+function tick() {
+  requestAnimationFrame(tick);
+  if (!lyrics || !media) return;
+  const pos = songPosition();
+  const i = indexAt(pos);
+  const jumped = Math.abs(pos - lastPos) > 2; // seek / skip / re-sync
+  lastPos = pos;
+  if (i === shownIndex && !jumped) return;
+  if (jumped || i < shownIndex || i > shownIndex + 1) clearAll();
+  shownIndex = i;
+  if (i < 0) return;
+  const line = lyrics.lines[i];
+  if (!line.text) { fadeAll(); return; } // instrumental gap
+  const next = lyrics.lines[i + 1];
+  const gap = next ? next.time - line.time : 4;
+  if (T.isNote(line.text)) showNote(line.text);
+  else if (i === lastLineIndex) showFinale(line.text, next ? gap : null);
+  else showLine(line.text, gap);
+}
+requestAnimationFrame(tick);
+
+// How fast is this song sung? The time until the next line overestimates a line's length
+// whenever a long instrumental or a slow chorus comes after it, so instead: learn the song's
+// usual pace (seconds per letter, CJK letters weighted 2.5) from its typical lines, and
+// guess how long each line is really sung for. Works for any language, since it's per song.
+function singingRate(lines) {
+  const r = [];
+  lines.forEach((l, i) => {
+    const next = lines[i + 1];
+    if (!next || !l.text || T.isNote(l.text)) return;
+    const gap = next.time - l.time, w = T.weight(l.text);
+    if (gap > 0.3 && gap < 12 && w >= 4) r.push(gap / w);
+  });
+  if (r.length < 4) return null;
+  r.sort((a, b) => a - b);
+  return Math.max(0.03, Math.min(0.3, r[Math.floor(r.length * 0.4)])); // a bit under the median: long gaps skew it up
+}
+// seconds the line is actually sung for: never more than the gap, but no longer than its
+// length at this song's pace (with some slack for held notes)
+function sungFor(text, gap) {
+  if (!songRate) return gap;
+  return Math.min(gap, Math.max(1, T.weight(text) * songRate * 1.4 + 0.4));
+}
+
+// ---------- building boxes ----------
+
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// one box of text; `hl` / `slow` = sets of character positions
+function makeBox(text, cls, hl, slow) {
+  const box = document.createElement('div');
+  box.className = `box ${cls}`;
+  const letters = [];
+  let word = null; // letters are grouped per word, so wrapping only ever breaks between words
+  [...text].forEach((ch, i) => {
+    const s = document.createElement('span');
+    s.className = 'ch' + (hl && hl.has(i) ? ' hl' : '');
+    s.textContent = ch;
+    s.dataset.slow = slow && slow.has(i) ? '1' : '';
+    s.style.setProperty('--i', i); // rainbow mode: each letter a step further round the wheel
+    if (ch === ' ') { word = null; box.appendChild(s); }
+    else {
+      if (!word) { word = document.createElement('span'); word.className = 'word'; box.appendChild(word); }
+      word.appendChild(s);
+    }
+    letters.push(s);
+  });
+  return { box, letters };
+}
+
+// Builds one lyric line as a cluster of boxes, laid out relative to each other.
+// raw: show the text as one box, no splitting (♪ lines, the song title)
+function buildCluster(text, size, { raw = false, gap = 4 } = {}) {
+  const segs = raw
+    ? [{ text, kind: 'main', join: 'start', hl: new Set(), slow: new Set() }]
+    : T.analyzeLine(text, { bgSet, title: lyrics && lyrics.title, gap });
+  const cluster = document.createElement('div');
+  cluster.className = 'cluster' + (Math.random() < 0.12 ? ' accent' : '');
+  cluster.style.setProperty('--size', `${size}px`);
+  cluster.style.setProperty('--tilt', `${rand(-2.5, 2.5).toFixed(2)}deg`);
+  cluster.style.visibility = 'hidden';
+  stage.appendChild(cluster);
+
+  const built = segs.map((sg) => ({ ...sg, ...makeBox(sg.text, sg.kind, sg.hl, sg.slow) }));
+  built.forEach((b) => cluster.appendChild(b.box));
+
+  const dir = Math.random() < 0.5 ? 1 : -1; // stairs go up or down
+  let lineX = 0, prev = null, lastMain = null;
+  let bgvAt = null;      // where the next backing box goes
+  let bgvBottom = null;  // lowest edge of backing boxes placed since the last main box
+  for (const b of built) {
+    const w = b.box.offsetWidth, h = b.box.offsetHeight;
+    let x = 0, y = 0;
+    if (b.join === 'bgv') {
+      // backing vocals: tucked under/over the main box they follow,
+      // or, sung before the line, stacked above where the line will start
+      if (!bgvAt) {
+        bgvAt = lastMain
+          ? { x: lastMain.x + lastMain.w * 0.4, y: lastMain.y + (dir > 0 ? lastMain.h * 0.95 : -h * 1.1) }
+          : { x: 0, y: 0 };
+      }
+      ({ x, y } = bgvAt);
+      bgvAt = { x: x + w * 0.6, y: y + (lastMain ? dir : 1) * h * 0.9 };
+      bgvBottom = Math.max(bgvBottom ?? -Infinity, y + h);
+    } else if (!prev) {
+      // first main box; if a chant came first, start just under it
+      if (bgvBottom != null) { x = size * rand(0.3, 0.9); y = bgvBottom + size * 0.05; lineX = x; }
+    } else if (b.join === 'line') {
+      // after a comma: a new line underneath, nudged a bit to the right (and clear of any chant)
+      lineX += size * rand(0.3, 1.4);
+      x = lineX;
+      y = prev.y + prev.h * 0.92;
+      if (bgvBottom != null) y = Math.max(y, bgvBottom + size * 0.05);
+    } else if (b.join === 'stair') {
+      x = prev.x + prev.w + size * 0.35;
+      y = prev.y + dir * prev.h * 0.8;
+    } else if (b.join === 'row') {
+      // broken apart, but same height and angle so it still reads as a sentence
+      x = prev.x + prev.w + size * rand(0.45, 0.8);
+      y = prev.y + prev.h * rand(-0.12, 0.12);
+      b.box.style.transform = `rotate(${rand(-1.5, 1.5).toFixed(2)}deg)`;
+    }
+    b.box.style.left = `${x}px`;
+    b.box.style.top = `${y}px`;
+    const placed = { x, y, w, h };
+    if (b.kind === 'main') { prev = placed; lastMain = placed; bgvAt = null; bgvBottom = null; }
+  }
+
+  // normalise so the cluster starts at 0,0
+  const boxes = built.map((b) => b.box);
+  const minX = Math.min(...boxes.map((b) => b.offsetLeft));
+  const minY = Math.min(...boxes.map((b) => b.offsetTop));
+  boxes.forEach((b) => {
+    b.style.left = `${b.offsetLeft - minX}px`;
+    b.style.top = `${b.offsetTop - minY}px`;
+  });
+  const w = Math.max(...boxes.map((b) => b.offsetLeft + b.offsetWidth));
+  const h = Math.max(...boxes.map((b) => b.offsetTop + b.offsetHeight));
+  cluster.style.width = `${w}px`;
+  cluster.style.height = `${h}px`;
+
+  return { cluster, boxes, letters: built.flatMap((b) => b.letters), w, h };
+}
+
+// Put a cluster on screen at x,y, choose ink per box, and reveal it.
+function reveal(c, x, y) {
+  c.cluster.style.left = `${x}px`;
+  c.cluster.style.top = `${y}px`;
+  for (const b of c.boxes) paint(b, x + b.offsetLeft, y + b.offsetTop, b.offsetWidth, b.offsetHeight);
+  c.cluster.style.visibility = '';
+}
+
+// Type letters in one by one, paced to how long the line is sung for (time until the next line):
+// a line that drags on types slowly across that time; a fast rap line types fast.
+// Dragged-out words (from ♪…♪) go at 0.15x speed on top of that.
+const SLOW = 0.15;
+function typeIn(letters, gap) {
+  const n = Math.max(1, letters.length);
+  const fast = n / Math.max(gap, 0.1) > 20;
+  const perLetter = Math.max(fast ? 22 : 38, Math.min(240, (gap * 750) / n));
+  let t = 0;
+  for (const s of letters) {
+    setTimeout(() => s.classList.add('on'), t);
+    t += s.dataset.slow ? perLetter / SLOW : perLetter;
+  }
+  return t;
+}
+
+// ---------- the three kinds of line ----------
+
+function showLine(text, gap) {
+  const live = [...stage.querySelectorAll('.cluster:not(.out)')];
+  live.slice(0, Math.max(0, live.length - (MAX_ON_SCREEN - 1))).forEach(fadeOut);
+  stage.querySelectorAll('.cluster.note').forEach(fadeOut);
+
+  const sung = sungFor(text, gap);
+  const c = buildCluster(text, Math.round(rand(24, 34)), { gap: sung });
+  const { x, y } = findSpot(c);
+  clearSpot(c, x, y);
+  reveal(c, x, y);
+  const typing = typeIn(c.letters, sung);
+  setTimeout(() => fadeOut(c.cluster), Math.max(gap * 1000, typing) + 3000);
+}
+
+// "♪": dead center, gently pulsing, until the next line
+function showNote(text) {
+  fadeAll();
+  const c = buildCluster(text.trim(), 44, { raw: true });
+  c.cluster.classList.add('note', 'centered');
+  c.cluster.style.setProperty('--tilt', '0deg');
+  reveal(c, (innerWidth - c.w) / 2, (innerHeight - c.h) / 2);
+  c.letters.forEach((s, k) => setTimeout(() => s.classList.add('on'), k * 120));
+}
+
+// The final line: dead center, then it sinks away and the song's name replaces it.
+function showFinale(text, gap) {
+  fadeAll();
+  // the song ends on its own title: that line becomes the end card, typed at the line's pace
+  if (lyrics && T.isTitleLine(text, lyrics.title)) {
+    const n = [...lyrics.title].length;
+    const perLetter = Math.max(38, Math.min(240, ((gap || 4) * 750) / Math.max(1, n)));
+    showSongTitle({ perLetter, hold: Math.min(14000, Math.max(7500, (gap || 4) * 1000 + 4000)) });
+    return;
+  }
+  const sung = sungFor(text, gap || 4);
+  const c = buildCluster(text, 40, { gap: sung });
+  c.cluster.classList.add('centered');
+  c.cluster.style.setProperty('--tilt', '0deg');
+  reveal(c, (innerWidth - c.w) / 2, (innerHeight - c.h) / 2);
+  const typing = typeIn(c.letters, Math.min(sung, 4));
+
+  const hold = Math.max(typing + 1500, Math.min((gap || 6) * 1000, 9000));
+  const song = lyrics;
+  setTimeout(() => {
+    if (lyrics !== song) return; // song changed meanwhile
+    c.cluster.classList.add('sink');
+    setTimeout(() => c.cluster.remove(), 1600);
+    setTimeout(showSongTitle, 350);
+  }, hold);
+}
+
+// End card: the song's name, scaled to fit, with where it's from underneath a thin line.
+// Short names type in; names that are still too long just rise in as a whole.
+function showSongTitle({ perLetter = 55, hold = 7500 } = {}) {
+  const name = (lyrics && lyrics.title) || (media && media.title);
+  if (!name) return;
+  const sub = (lyrics && lyrics.titleSub) || '';
+
+  const card = document.createElement('div');
+  card.className = 'endcard';
+  const title = makeBox(name, 'main');
+  title.box.classList.add('end-title');
+  card.appendChild(title.box);
+  let subBox = null;
+  if (sub) {
+    const rule = document.createElement('div');
+    rule.className = 'end-rule';
+    card.appendChild(rule);
+    subBox = makeBox(sub, 'main');
+    subBox.box.classList.add('end-sub');
+    card.appendChild(subBox.box);
+  }
+  card.style.visibility = 'hidden';
+  stage.appendChild(card);
+
+  // scale the title down until it fits ~80% of the screen width
+  const maxW = innerWidth * 0.8;
+  let size = 46;
+  card.style.setProperty('--size', `${size}px`);
+  if (title.box.offsetWidth > maxW) {
+    size = Math.max(22, Math.floor((size * maxW) / title.box.offsetWidth));
+    card.style.setProperty('--size', `${size}px`);
+  }
+  const tooLong = title.box.offsetWidth > maxW; // even at the smallest size
+  if (tooLong) card.classList.add('wrap');
+
+  const r = card.getBoundingClientRect();
+  card.classList.toggle('ink-dark', isBright(r.left, r.top, r.width, r.height));
+  card.style.visibility = '';
+
+  if (tooLong) {
+    // the whole thing rises in from below
+    [...title.letters, ...(subBox ? subBox.letters : [])].forEach((s) => s.classList.add('static'));
+    card.classList.add('rise');
+  } else {
+    title.letters.forEach((s, k) => setTimeout(() => s.classList.add('on'), k * perLetter));
+    const after = title.letters.length * perLetter + 200;
+    setTimeout(() => card.classList.add('ruled'), after);
+    if (subBox) subBox.letters.forEach((s, k) => setTimeout(() => s.classList.add('on'), after + 300 + k * 30));
+  }
+  setTimeout(() => fadeOut(card), hold);
+}
+
+// ---------- placement & background ----------
+
+// random spot that doesn't overlap what's on screen; wide lines may run off the right edge
+function findSpot(c) {
+  const W = innerWidth, H = innerHeight;
+  // fading clusters count too: they're still visible for a moment
+  const others = [...stage.querySelectorAll('.cluster, .endcard')]
+    .filter((o) => o !== c.cluster)
+    .map((o) => o.getBoundingClientRect());
+  let best = null, bestOverlap = Infinity;
+  for (let t = 0; t < 150; t++) {
+    const x = rand(W * 0.05, Math.max(W * 0.05, W * 0.95 - c.w));
+    const y = rand(H * 0.07, Math.max(H * 0.07, H * 0.88 - c.h));
+    let overlap = 0;
+    const tilt = c.w * 0.05;
+    for (const r of others) {
+      const ox = Math.max(0, Math.min(x + c.w, r.right + 30) - Math.max(x, r.left - 30));
+      const oy = Math.max(0, Math.min(y + c.h + tilt, r.bottom + 20) - Math.max(y - tilt, r.top - 20));
+      overlap += ox * oy;
+    }
+    if (overlap < bestOverlap) { best = { x, y }; bestOverlap = overlap; }
+    if (overlap === 0) break;
+  }
+  return best;
+}
+
+// If no free spot was found, older lines in the way leave right away instead of overlapping.
+function clearSpot(c, x, y) {
+  for (const o of stage.querySelectorAll('.cluster')) {
+    if (o === c.cluster) continue;
+    const r = o.getBoundingClientRect();
+    const tilt = c.w * 0.05; // lines are tilted up to 2.5°, so they reach a bit higher/lower
+    const hit = x < r.right + 10 && x + c.w > r.left - 10 && y - tilt < r.bottom + 6 && y + c.h + tilt > r.top - 6;
+    if (!hit) continue;
+    if (o.classList.contains('out')) { o.remove(); continue; } // already going: go now
+    o.style.transition = 'opacity 250ms ease, filter 250ms ease, transform 250ms ease';
+    fadeOut(o);
+  }
+}
+
+// Ink for one box: legacy and "im gay" = light or dark by brightness (rainbow is done in CSS);
+// colour-theory modes tint the text and accent from the screen's scheme, kept readable here.
+function paint(box, x, y, w, h) {
+  const ink = scheme && C.inkFor(scheme, bgColor(x, y, w, h));
+  if (!ink) {
+    box.style.removeProperty('--ink');
+    box.style.removeProperty('--accent');
+    box.classList.toggle('ink-dark', isBright(x, y, w, h));
+    return;
+  }
+  box.style.setProperty('--ink', ink.ink);
+  box.style.setProperty('--accent', ink.accent);
+  box.classList.toggle('ink-dark', ink.dark); // dark ink gets a light halo
+}
+
+// average colour of the screen behind a rectangle
+function bgColor(x, y, w, h) {
+  if (!backdrop || !backdrop.rgb) return null;
+  const sx = backdrop.w / innerWidth, sy = backdrop.h / innerHeight;
+  const x0 = Math.max(0, Math.floor(x * sx)), x1 = Math.min(backdrop.w - 1, Math.ceil((x + w) * sx));
+  const y0 = Math.max(0, Math.floor(y * sy)), y1 = Math.min(backdrop.h - 1, Math.ceil((y + h) * sy));
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
+    const i = (py * backdrop.w + px) * 3;
+    r += backdrop.rgb[i]; g += backdrop.rgb[i + 1]; b += backdrop.rgb[i + 2]; n++;
+  }
+  return n ? { r: r / n, g: g / n, b: b / n } : null;
+}
+
+// Is the screen behind this rectangle bright? (median brightness, so our own text barely counts)
+function isBright(x, y, w, h) {
+  if (!backdrop) return false;
+  const sx = backdrop.w / innerWidth, sy = backdrop.h / innerHeight;
+  const x0 = Math.max(0, Math.floor(x * sx)), x1 = Math.min(backdrop.w - 1, Math.ceil((x + w) * sx));
+  const y0 = Math.max(0, Math.floor(y * sy)), y1 = Math.min(backdrop.h - 1, Math.ceil((y + h) * sy));
+  const vals = [];
+  for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) vals.push(backdrop.lum[py * backdrop.w + px]);
+  if (!vals.length) return false;
+  vals.sort((a, b) => a - b);
+  return vals[vals.length >> 1] > 150;
+}
+
+function fadeOut(el) {
+  if (el.classList.contains('out')) return;
+  el.classList.add('out');
+  setTimeout(() => el.remove(), 1000);
+}
+function fadeAll() { stage.querySelectorAll('.cluster, .endcard').forEach(fadeOut); }
+function clearAll() { shownIndex = -1; fadeAll(); }
+
+let captionTimer;
+function showCaption(text) {
+  caption.textContent = text;
+  caption.classList.add('show');
+  clearTimeout(captionTimer);
+  captionTimer = setTimeout(() => caption.classList.remove('show'), 4000);
+}

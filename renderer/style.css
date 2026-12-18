@@ -1,0 +1,200 @@
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  cursor: default;
+}
+
+#stage { position: absolute; inset: 0; }
+
+/* one lyric line = a cluster of boxes */
+.cluster {
+  position: absolute;
+  font-size: var(--size, 28px);
+  transform: rotate(var(--tilt, 0deg));
+  transform-origin: left center;
+  transition: opacity 900ms ease, filter 900ms ease, transform 900ms ease;
+  --ink: #efe9df;
+  --glow: rgba(0, 0, 0, 0.75);
+}
+.cluster.accent { --ink: #e2483b; }
+
+.box {
+  position: absolute;
+  white-space: nowrap; /* never wrap: long lines just run off the edge */
+  font-family: "Sitka Display", "Palatino Linotype", "Yu Mincho", "Noto Serif JP", serif;
+  font-weight: 600;
+  font-size: 1em;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: var(--ink);
+  text-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.95),
+    0 0 12px var(--glow),
+    0 0 28px rgba(0, 0, 0, 0.45);
+}
+
+/* on bright backgrounds: dark ink, light halo */
+.box { transition: color 400ms ease; }
+.box.ink-dark {
+  --ink: #17120f;
+  text-shadow:
+    0 1px 1px rgba(255, 255, 255, 0.8),
+    0 0 12px rgba(255, 255, 255, 0.65),
+    0 0 26px rgba(255, 255, 255, 0.35);
+}
+.cluster.accent .box.ink-dark { --ink: #a3150c; }
+
+/* words that say the song's title */
+.ch.hl {
+  color: var(--accent, #ff3b2f);
+  font-size: 1.22em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.95),
+    0 0 10px color-mix(in srgb, var(--accent, #ff2814) 85%, transparent),
+    0 0 26px color-mix(in srgb, var(--accent, #ff2814) 50%, transparent);
+}
+.ink-dark .ch.hl { color: var(--accent, #c4140a); text-shadow: 0 1px 1px rgba(255,255,255,.8), 0 0 14px color-mix(in srgb, var(--accent, #ff503c) 55%, transparent); }
+.ch.hl.on { animation: letter-in 220ms steps(1, end) forwards, hl-pop 420ms cubic-bezier(.2, 1.6, .4, 1) forwards; }
+@keyframes hl-pop {
+  from { transform: translateY(-6px) scale(1.6); }
+  to   { transform: none; }
+}
+
+/* backing vocals: their own, smaller, quieter box */
+.box.bgv {
+  font-size: 0.58em;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  opacity: 0.72;
+}
+
+.cluster.out {
+  opacity: 0;
+  filter: blur(5px);
+  transform: rotate(var(--tilt, 0deg)) translateY(-8px);
+}
+
+/* letters type in with a short flicker */
+.word { display: inline-block; white-space: nowrap; }
+.ch {
+  display: inline-block;
+  white-space: pre;
+  opacity: 0;
+}
+.ch.on { animation: letter-in 220ms steps(1, end) forwards, settle 220ms ease-out forwards; }
+
+@keyframes letter-in {
+  0%   { opacity: 1; }
+  30%  { opacity: 0.2; }
+  60%  { opacity: 1; color: var(--accent, #ff6a5c); } /* the loading flash: the scheme's accent */
+  100% { opacity: 1; }
+}
+@keyframes settle {
+  from { transform: translateY(-4px); }
+  to   { transform: none; }
+}
+
+/* the last line and the song name, dead center */
+.cluster.centered { transform-origin: center; }
+.cluster.centered .box { letter-spacing: 0.1em; }
+
+/* "♪" lines: centered, slowly breathing */
+.cluster.note .box { letter-spacing: 0.4em; animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.45; transform: scale(0.94); } }
+.cluster.sink {
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateY(70px);
+  transition: opacity 1500ms ease, filter 1500ms ease, transform 1500ms cubic-bezier(.4, 0, .6, 1);
+}
+.cluster.title .box {
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* end card: title, a thin line, then where it's from */
+.endcard {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: var(--size, 46px);
+  --ink: #efe9df;
+  transition: opacity 900ms ease, filter 900ms ease;
+}
+.endcard .box { position: static; }
+.endcard.ink-dark .box { --ink: #17120f; text-shadow: 0 1px 1px rgba(255,255,255,.8), 0 0 12px rgba(255,255,255,.65); }
+.end-title {
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.endcard.wrap .end-title {
+  white-space: normal;
+  max-width: 80vw;
+  text-align: center;
+  line-height: 1.25;
+}
+.end-rule {
+  width: 60%;
+  min-width: 120px;
+  height: 2px;
+  margin: 0.4em 0 0.45em;
+  background: linear-gradient(90deg, transparent, #e0342a 15%, #e0342a 85%, transparent);
+  box-shadow: 0 0 8px rgba(224, 52, 42, 0.6);
+  transform: scaleX(0);
+  transition: transform 700ms cubic-bezier(.2, .8, .2, 1);
+}
+.endcard.ruled .end-rule, .endcard.rise .end-rule { transform: scaleX(1); }
+.end-sub {
+  font-size: max(15px, 0.42em);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  opacity: 0.85;
+}
+.endcard.wrap .end-sub { white-space: normal; max-width: 80vw; text-align: center; }
+.endcard .ch.static { opacity: 1; }
+.endcard.rise { animation: rise-in 1400ms cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes rise-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 60px)); filter: blur(4px); }
+  to   { opacity: 1; transform: translate(-50%, -50%); filter: none; }
+}
+.endcard.out { opacity: 0; filter: blur(5px); }
+
+/* small status note, bottom-left */
+#caption {
+  position: absolute;
+  left: 28px;
+  bottom: 70px;
+  font: 600 14px "Segoe UI", sans-serif;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 4px #000;
+  border-left: 3px solid var(--bar, var(--src, rgba(255, 255, 255, 0.35)));
+  padding: 4px 10px;
+  opacity: 0;
+  transition: opacity 600ms ease, border-color 400ms ease;
+}
+#caption.show { opacity: 1; }
+
+/* ---------- "im gay": everything cycles through the rainbow ---------- */
+@property --hue { syntax: '<number>'; inherits: true; initial-value: 0; }
+html.gay { animation: hue-spin 5s linear infinite; }
+@keyframes hue-spin { to { --hue: 360; } }
+html.gay .box .ch { color: hsl(calc(var(--hue) + var(--i, 0) * 14) 95% 68%); }
+html.gay .box.ink-dark .ch { color: hsl(calc(var(--hue) + var(--i, 0) * 14) 90% 36%); }
+html.gay .box .ch.hl { text-shadow: 0 1px 1px rgba(0,0,0,.95), 0 0 12px hsl(calc(var(--hue) + var(--i, 0) * 14) 95% 55%); }
+html.gay #caption { border-left-color: hsl(var(--hue) 95% 60%); transition: opacity 600ms ease; }
+html.gay .box { --accent: #ffffff; } /* loading flash: white, between the rainbow */
