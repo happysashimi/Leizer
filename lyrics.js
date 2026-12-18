@@ -217,6 +217,36 @@ async function findLyrics(song) {
   return result;
 }
 
+// "Wrong lyrics": every other candidate from both sources, as distinct lyrics, best first.
+// n = 1 is the next one after the usual pick, 2 the one after that, and so on (it wraps around).
+async function findAlternative(song, n, current) {
+  const duration = Math.round(song.duration || 0);
+  const gs = guesses(song);
+  const cands = [];
+  for (const g of gs) {
+    for (const [name, search] of [['lrclib', lrclibSearch], ['netease', neteaseSearch]]) {
+      for (const c of await search(g)) cands.push({ ...c, source: name, artistOk: !!g.artist && artistMatches(c.artist, g.artist) });
+    }
+  }
+  for (const c of await lrclibSearch({ title: clean(song.title) })) cands.push({ ...c, source: 'lrclib', artistOk: false });
+  cands.sort((a, b) => (b.artistOk - a.artistOk) || (duration ? Math.abs(a.duration - duration) - Math.abs(b.duration - duration) : 0));
+  const print = (lines) => lines.filter((l) => l.text).slice(0, 4).map((l) => norm(l.text)).join('|');
+  const seen = new Set(current ? [print(current)] : []);
+  const found = [];
+  for (const c of cands.slice(0, 16)) {
+    let text = null;
+    try { text = await c.lyrics(); } catch {}
+    const lines = text && parseLrc(text);
+    if (!lines || lines.filter((l) => l.text).length < 3) continue;
+    const fp = print(lines);
+    if (seen.has(fp)) continue;
+    seen.add(fp);
+    found.push({ lines, source: `${c.source}, match ${found.length + 2}${c.artistOk ? '' : ' (other version)'}`, artist: c.artist });
+    if (found.length >= n) break;
+  }
+  return found.length >= n ? found[n - 1] : null; // null: no more, back to the first match
+}
+
 // For the end card: split a raw title into the song name and where it's from / who's on it.
 // "I Really Want to Stay at Your House / Cyberpunk Edgerunners | Cover"
 //   -> { main: "I Really Want to Stay at Your House", sub: "Cyberpunk Edgerunners" }
@@ -245,4 +275,4 @@ function splitTitle(raw) {
   return { main, sub: subs.join('  ·  ') };
 }
 
-module.exports = { setLocalDir, findLyrics, guesses, clean, parseLrc, splitTitle };
+module.exports = { setLocalDir, findLyrics, findAlternative, guesses, clean, parseLrc, splitTitle };

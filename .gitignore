@@ -4,3 +4,4 @@ bridge/
 __pycache__/
 lyrics/
 *.log
+release/

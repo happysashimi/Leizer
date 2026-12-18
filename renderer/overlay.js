@@ -15,6 +15,7 @@ let sync = { scale: 1, shift: 0 }; // per-song timing: lyricTime = scale*songTim
 let backdrop = null;               // { w, h, lum, rgb, palette } tiny map of the screen, its 3 main colours
 let colorMode = 'legacy';          // colour theory mode, from the tray (Ctrl+Alt+C cycles)
 let scheme = null;                 // { hue, bar } for the whole screen in colour-theory modes
+let prefs = { scale: 1, clean: false, dimWhenPaused: true }; // from the tray menu
 let songRate = null;               // this song's usual seconds per (weighted) letter
 let bgSet = new Set();             // background phrases found by the whole-song scan
 let shownIndex = -1;
@@ -38,6 +39,7 @@ window.bridge.on('lyrics', (l) => {
 window.bridge.on('sync', (v) => { sync = v; });
 window.bridge.on('toast', (t) => showCaption(t));
 window.bridge.on('backdrop', (b) => { backdrop = b; updateScheme(); });
+window.bridge.on('settings', (p) => { prefs = p; });
 window.bridge.on('colormode', (m) => {
   colorMode = m;
   document.documentElement.classList.toggle('gay', m === 'gay'); // rainbow, all handled in CSS
@@ -84,6 +86,7 @@ function indexAt(pos) {
 
 function tick() {
   requestAnimationFrame(tick);
+  stage.classList.toggle('paused', !!(prefs.dimWhenPaused && media && media.title && !media.playing));
   if (!lyrics || !media) return;
   const pos = songPosition();
   const i = indexAt(pos);
@@ -131,18 +134,29 @@ function sungFor(text, gap) {
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // one box of text; `hl` / `slow` = sets of character positions
+// Scripts whose letters join up or stack (Arabic, Hindi, Thai...) break if typed letter by letter,
+// so those type in word by word. Everything else types per character as you see it (grapheme),
+// so accents and emoji stay in one piece.
+const JOINED = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const wordsSeg = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+// one box of text; `hl` / `slow` = sets of character positions
 function makeBox(text, cls, hl, slow) {
   const box = document.createElement('div');
   box.className = `box ${cls}`;
+  if (RTL.test(text)) box.dir = 'rtl';
+  const units = [...(JOINED.test(text) ? wordsSeg : graphemes).segment(text)];
   const letters = [];
   let word = null; // letters are grouped per word, so wrapping only ever breaks between words
-  [...text].forEach((ch, i) => {
+  units.forEach(({ segment: ch, index: i }, k) => {
     const s = document.createElement('span');
     s.className = 'ch' + (hl && hl.has(i) ? ' hl' : '');
     s.textContent = ch;
     s.dataset.slow = slow && slow.has(i) ? '1' : '';
-    s.style.setProperty('--i', i); // rainbow mode: each letter a step further round the wheel
-    if (ch === ' ') { word = null; box.appendChild(s); }
+    s.style.setProperty('--i', k); // rainbow mode: each letter a step further round the wheel
+    if (/^\s+$/.test(ch)) { word = null; box.appendChild(s); }
     else {
       if (!word) { word = document.createElement('span'); word.className = 'word'; box.appendChild(word); }
       word.appendChild(s);
@@ -155,6 +169,8 @@ function makeBox(text, cls, hl, slow) {
 // Builds one lyric line as a cluster of boxes, laid out relative to each other.
 // raw: show the text as one box, no splitting (♪ lines, the song title)
 function buildCluster(text, size, { raw = false, gap = 4 } = {}) {
+  if (prefs.clean) text = T.censor(text);
+  size *= prefs.scale;
   const segs = raw
     ? [{ text, kind: 'main', join: 'start', hl: new Set(), slow: new Set() }]
     : T.analyzeLine(text, { bgSet, title: lyrics && lyrics.title, gap });
@@ -306,9 +322,10 @@ function showFinale(text, gap) {
 // End card: the song's name, scaled to fit, with where it's from underneath a thin line.
 // Short names type in; names that are still too long just rise in as a whole.
 function showSongTitle({ perLetter = 55, hold = 7500 } = {}) {
-  const name = (lyrics && lyrics.title) || (media && media.title);
+  let name = (lyrics && lyrics.title) || (media && media.title);
   if (!name) return;
-  const sub = (lyrics && lyrics.titleSub) || '';
+  let sub = (lyrics && lyrics.titleSub) || '';
+  if (prefs.clean) { name = T.censor(name); sub = T.censor(sub); }
 
   const card = document.createElement('div');
   card.className = 'endcard';
@@ -329,10 +346,10 @@ function showSongTitle({ perLetter = 55, hold = 7500 } = {}) {
 
   // scale the title down until it fits ~80% of the screen width
   const maxW = innerWidth * 0.8;
-  let size = 46;
+  let size = Math.round(46 * prefs.scale);
   card.style.setProperty('--size', `${size}px`);
   if (title.box.offsetWidth > maxW) {
-    size = Math.max(22, Math.floor((size * maxW) / title.box.offsetWidth));
+    size = Math.max(Math.round(22 * prefs.scale), Math.floor((size * maxW) / title.box.offsetWidth));
     card.style.setProperty('--size', `${size}px`);
   }
   const tooLong = title.box.offsetWidth > maxW; // even at the smallest size

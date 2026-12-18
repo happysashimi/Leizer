@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Lyrics overlay for whatever is playing, typed across your screen",
   "author": "happysashimi",
+  "license": "MIT",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -29,6 +30,14 @@
       {
         "from": "bridge/media_bridge",
         "to": "bridge"
+      },
+      {
+        "from": "TERMS.md",
+        "to": "TERMS.txt"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
       }
     ],
     "win": {
@@ -36,6 +45,7 @@
       "icon": "renderer/app.ico"
     },
     "nsis": {
+      "license": "TERMS.md",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
