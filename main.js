@@ -5,40 +5,20 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { findLyrics, findAlternative, splitTitle, setLocalDir } = require('./lyrics');
+const { findLyrics, splitTitle, setLocalDir } = require('./lyrics');
 const { detectSource } = require('./source');
 const { palette, MODES } = require('./renderer/color');
 
-// ---------- settings ----------
+// ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
-const TERMS_VERSION = 1;
-const SIZES = [['small', 'Small', 0.75], ['normal', 'Normal', 1], ['large', 'Large', 1.3], ['huge', 'Huge', 1.7]];
-let settings = { colorMode: 'legacy', textSize: 'normal', clean: false, display: null, acceptedTerms: 0, dimWhenPaused: true };
+let settings = { colorMode: 'legacy' };
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
   if (!MODES.some((m) => m.id === settings.colorMode)) settings.colorMode = 'legacy';
 }
-function saveSettings() {
-  try { fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1)); } catch {}
-}
-// what the overlay needs to know
-function sendSettings() {
-  send('settings', {
-    scale: (SIZES.find((x) => x[0] === settings.textSize) || SIZES[1])[2],
-    clean: settings.clean,
-    dimWhenPaused: settings.dimWhenPaused,
-  });
-}
-function setSetting(key, value, note) {
-  settings[key] = value;
-  saveSettings();
-  sendSettings();
-  if (note) toast(note);
-  updateTray();
-}
 function setColorMode(id, announce = true) {
   settings.colorMode = id;
-  saveSettings();
+  try { fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1)); } catch {}
   send('colormode', id);
   if (announce) toast(`Colours: ${MODES.find((m) => m.id === id).label}`);
   updateTray();
@@ -121,7 +101,7 @@ function nudge(d) {
 }
 
 function resetSync() {
-  sync = { scale: 1, shift: 0, anchors: [], alt: sync.alt || 0 };
+  sync = { scale: 1, shift: 0, anchors: [] };
   saveSync();
   toast('Timing reset for this song');
 }
@@ -133,7 +113,7 @@ async function sampleScreen() {
   if (sampling || !visible || !lyrics) return;
   sampling = true;
   try {
-    const id = String(overlayDisplay().id);
+    const id = String(screen.getPrimaryDisplay().id);
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 160, height: 90 } });
     const src = sources.find((x) => x.display_id === id) || sources[0];
     if (!src) return;
@@ -156,19 +136,8 @@ async function sampleScreen() {
 
 // ---------- window / IPC ----------
 
-// the screen the overlay is on: the one picked in the tray, else the main one
-function overlayDisplay() {
-  return screen.getAllDisplays().find((d) => d.id === settings.display) || screen.getPrimaryDisplay();
-}
-function moveToDisplay(id) {
-  settings.display = id;
-  saveSettings();
-  if (win) win.setBounds(overlayDisplay().bounds);
-  updateTray();
-}
-
 function createWindow() {
-  const { bounds } = overlayDisplay();
+  const { bounds } = screen.getPrimaryDisplay();
   win = new BrowserWindow({
     ...bounds,
     transparent: true,
@@ -231,48 +200,12 @@ async function onBridgeLine(line) {
   send('sync', { scale: sync.scale, shift: sync.shift });
   if (!key) return updateTray('Waiting for music…');
   detectSource(s).then((src) => { if (key === currentKey) send('source', src); });
-  let found = await findLyrics(s).catch((e) => (console.error(e), null));
-  if (key !== currentKey) return;
-  firstMatch = found;
-  if (found && sync.alt) { // you picked another match for this song before
-    found = (await findAlternative(s, sync.alt, found.lines).catch(() => null)) || found;
-  }
+  const found = await findLyrics(s).catch((e) => (console.error(e), null));
   if (key !== currentKey) return; // song changed while we were searching
-  useLyrics(found);
-}
-let firstMatch = null; // the usual pick, before any "try another match"
-
-function useLyrics(found) {
   lyrics = found;
-  const t = splitTitle(media.title);
+  const t = splitTitle(s.title);
   send('lyrics', found && { ...found, title: t.main, titleSub: t.sub });
-  updateTray(found ? `${media.title} (${found.source})` : `${media.title} (no lyrics found)`);
-}
-
-// Wrong lyrics? Step through the other matches; after the last one, back to the first.
-let searchingAlt = false;
-async function nextMatch() {
-  if (!media || !media.title || searchingAlt) return;
-  searchingAlt = true;
-  const key = currentKey;
-  toast('Looking for other lyrics…');
-  try {
-    const n = (sync.alt || 0) + 1;
-    const alt = await findAlternative(media, n, firstMatch && firstMatch.lines).catch(() => null);
-    if (key !== currentKey) return;
-    if (alt) {
-      sync = { ...sync, alt: n, anchors: [], scale: 1, shift: 0 }; // new lyrics: old taps don't apply
-      useLyrics(alt);
-      toast(`Lyrics: ${alt.source}${alt.artist ? ' by ' + alt.artist : ''}`);
-    } else {
-      sync = { ...sync, alt: 0, anchors: [], scale: 1, shift: 0 };
-      useLyrics(firstMatch);
-      toast(n === 1 ? 'No other lyrics found' : 'Back to the first match');
-    }
-    saveSync();
-  } finally {
-    searchingAlt = false;
-  }
+  updateTray(found ? `${s.title} (${found.source})` : `${s.title} (no lyrics found)`);
 }
 
 function updateTray(status = tray?._status || 'Waiting for music…') {
@@ -283,7 +216,6 @@ function updateTray(status = tray?._status || 'Waiting for music…') {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: status, enabled: false },
-      ...(hotkeysTaken.length ? [{ label: `Hotkeys not working (another program has them): ${hotkeysTaken.join(', ')}`, enabled: false }] : []),
       { type: 'separator' },
       { label: visible ? 'Hide overlay\tCtrl+Alt+L' : 'Show overlay\tCtrl+Alt+L', click: toggle },
       { type: 'separator' },
@@ -292,35 +224,7 @@ function updateTray(status = tray?._status || 'Waiting for music…') {
       { label: 'Lyrics earlier\tCtrl+Alt+←', click: () => nudge(-0.5) },
       { label: 'Lyrics later\tCtrl+Alt+→', click: () => nudge(0.5) },
       { label: 'Reset timing for this song\tCtrl+Alt+R', click: resetSync },
-      { label: 'Wrong lyrics? Try another match\tCtrl+Alt+N', click: nextMatch },
       { type: 'separator' },
-      {
-        label: 'Text size',
-        submenu: SIZES.map(([id, label]) => ({ label, type: 'radio', checked: settings.textSize === id, click: () => setSetting('textSize', id) })),
-      },
-      ...(screen.getAllDisplays().length > 1
-        ? [{
-            label: 'Show on screen',
-            submenu: screen.getAllDisplays().map((d, i) => ({
-              label: `Screen ${i + 1} (${d.size.width}×${d.size.height})${d.id === screen.getPrimaryDisplay().id ? ', main' : ''}`,
-              type: 'radio',
-              checked: d.id === overlayDisplay().id,
-              click: () => moveToDisplay(d.id),
-            })),
-          }]
-        : []),
-      {
-        label: 'Clean mode (censor swearing and slurs)\tCtrl+Alt+X',
-        type: 'checkbox',
-        checked: settings.clean,
-        click: toggleClean,
-      },
-      {
-        label: 'Dim lyrics while paused',
-        type: 'checkbox',
-        checked: settings.dimWhenPaused,
-        click: (item) => setSetting('dimWhenPaused', item.checked),
-      },
       {
         label: 'Colours (Ctrl+Alt+C cycles)',
         submenu: MODES.map((m) => ({ label: m.label, type: 'radio', checked: settings.colorMode === m.id, click: () => setColorMode(m.id) })),
@@ -334,66 +238,11 @@ function updateTray(status = tray?._status || 'Waiting for music…') {
         checked: app.isPackaged && app.getLoginItemSettings().openAtLogin,
         click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked }); updateTray(); },
       },
-      { label: 'Terms and disclaimer', click: () => shell.openPath(termsPath()) },
+      { label: 'Terms of use', click: () => shell.openPath(termsPath()) },
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() },
     ])
   );
-}
-
-function toggleClean() {
-  setSetting('clean', !settings.clean, settings.clean ? 'Clean mode off' : 'Clean mode on: swearing and slurs are censored');
-}
-
-// Hotkeys. Another program can own a combo first (Intel graphics uses Ctrl+Alt+arrows to rotate
-// the screen), and then it silently doesn't work: so say which ones failed. The tray menu still works.
-const HOTKEYS = [
-  ['Control+Alt+L', () => toggle()],
-  ['Control+Alt+S', () => tap()],
-  ['Control+Alt+Left', () => nudge(-0.5)],
-  ['Control+Alt+Right', () => nudge(0.5)],
-  ['Control+Alt+R', () => resetSync()],
-  ['Control+Alt+C', () => cycleColorMode()],
-  ['Control+Alt+N', () => nextMatch()],
-  ['Control+Alt+X', () => toggleClean()],
-];
-let hotkeysTaken = [];
-function registerHotkeys() {
-  hotkeysTaken = HOTKEYS.filter(([keys, fn]) => !globalShortcut.register(keys, fn)).map(([keys]) => keys.replace('Control', 'Ctrl').replace('Left', '←').replace('Right', '→'));
-  if (hotkeysTaken.length) {
-    console.error('hotkeys taken by another program:', hotkeysTaken.join(', '));
-    setTimeout(() => toast(`Taken by another program: ${hotkeysTaken.join(', ')} (use the tray menu)`), 2500);
-    updateTray();
-  }
-}
-
-// the installed app ships the terms as a .txt (opens in Notepad); from source, the .md
-const termsPath = () => (app.isPackaged ? path.join(process.resourcesPath, 'TERMS.txt') : path.join(__dirname, 'TERMS.md'));
-
-// First run: you have to agree to the terms (lyrics come from other sites; we can't vet them).
-function askTerms() {
-  if (settings.acceptedTerms >= TERMS_VERSION) return true;
-  for (;;) {
-    const r = dialog.showMessageBoxSync({
-      type: 'info',
-      title: 'Leizer v1: terms',
-      message: 'Before you start',
-      detail:
-        'Leizer shows lyrics written by other people, fetched from LRCLIB and NetEase Cloud Music. ' +
-        'The author does not write, check or control them, and some songs contain swearing, slurs, ' +
-        'racism, sexism or worse.\n\n' +
-        'By clicking "I agree" you accept the Terms: you use Leizer at your own risk, you are responsible ' +
-        'for what you play and show on your screen, and you will not hold the author responsible for ' +
-        'any lyrics it displays. (Clean mode in the tray menu censors swearing and slurs.)',
-      buttons: ['I agree', 'Read the full terms', 'Quit'],
-      defaultId: 0,
-      cancelId: 2,
-      noLink: true,
-    });
-    if (r === 0) { settings.acceptedTerms = TERMS_VERSION; saveSettings(); return true; }
-    if (r === 1) { shell.openPath(termsPath()); continue; }
-    return false;
-  }
 }
 
 function toggle() {
@@ -413,6 +262,38 @@ process.on('uncaughtException', (e) => {
 process.on('unhandledRejection', (e) => console.error(e));
 
 // Only one copy at a time: starting it again just shows the overlay.
+// You have to agree to the terms on first run (lyrics come from other people; the author can't vet them).
+// The installed app ships them as a .txt (opens in Notepad); from source, the .md.
+const TERMS_VERSION = 1;
+const termsPath = () => (app.isPackaged ? path.join(process.resourcesPath, 'TERMS.txt') : path.join(__dirname, 'TERMS.md'));
+function askTerms() {
+  if (settings.acceptedTerms >= TERMS_VERSION) return true;
+  for (;;) {
+    const r = dialog.showMessageBoxSync({
+      type: 'info',
+      title: 'Leizer: terms',
+      message: 'Before you start',
+      detail:
+        'Leizer shows lyrics written by other people, fetched from LRCLIB and NetEase Cloud Music. ' +
+        'The author does not write, check or control them, and some songs contain swearing, slurs, ' +
+        'racism, sexism or worse.\n\n' +
+        'By clicking "I agree" you accept the Terms of Use: you are responsible for what you play and show ' +
+        'on your screen, and the author is not responsible for the lyrics Leizer displays.',
+      buttons: ['I agree', 'Read the terms', 'Quit'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    if (r === 0) {
+      settings.acceptedTerms = TERMS_VERSION;
+      try { fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1)); } catch {}
+      return true;
+    }
+    if (r === 1) { shell.openPath(termsPath()); continue; }
+    return false;
+  }
+}
+
 const firstCopy = app.requestSingleInstanceLock();
 if (!firstCopy) app.quit();
 app.on('second-instance', () => {
@@ -442,14 +323,16 @@ app.whenReady().then(() => {
   loadSettings();
   if (!askTerms()) return app.quit();
   createWindow();
-  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); sendSettings(); });
-  // a screen unplugged or added: stay on a screen that exists
-  screen.on('display-removed', () => { win.setBounds(overlayDisplay().bounds); updateTray(); });
-  screen.on('display-added', () => updateTray());
+  win.webContents.on('did-finish-load', () => send('colormode', settings.colorMode));
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
   tray.on('click', toggle);
   updateTray();
-  registerHotkeys();
+  globalShortcut.register('Control+Alt+L', toggle);
+  globalShortcut.register('Control+Alt+S', tap);
+  globalShortcut.register('Control+Alt+Left', () => nudge(-0.5));
+  globalShortcut.register('Control+Alt+Right', () => nudge(0.5));
+  globalShortcut.register('Control+Alt+R', resetSync);
+  globalShortcut.register('Control+Alt+C', cycleColorMode);
   startBridge();
   setInterval(sampleScreen, 1000);
 });

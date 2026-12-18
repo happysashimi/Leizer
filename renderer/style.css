@@ -198,7 +198,3 @@ html.gay .box.ink-dark .ch { color: hsl(calc(var(--hue) + var(--i, 0) * 14) 90% 
 html.gay .box .ch.hl { text-shadow: 0 1px 1px rgba(0,0,0,.95), 0 0 12px hsl(calc(var(--hue) + var(--i, 0) * 14) 95% 55%); }
 html.gay #caption { border-left-color: hsl(var(--hue) 95% 60%); transition: opacity 600ms ease; }
 html.gay .box { --accent: #ffffff; } /* loading flash: white, between the rainbow */
-
-/* paused: lyrics dim and wait */
-#stage { transition: opacity 500ms ease; }
-#stage.paused { opacity: 0.3; }

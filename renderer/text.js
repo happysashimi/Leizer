@@ -216,11 +216,7 @@
     for (let i = 3; i < chars.length - 2; i++) {
       if (HIRA.test(chars[i - 1]) && WORDSTART.test(chars[i]) && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
     }
-    if (best < 0) {
-      // Chinese has no kana to find phrase starts by: cut in the middle (lines are short phrases anyway)
-      if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(seg.text)) return [seg]; // Japanese: never cut a word
-      best = Math.round(mid);
-    }
+    if (best < 0) return [seg]; // no good place: leave it whole rather than cut a word
     const pick = (set, from, to) => new Set([...set].filter((c) => c >= from && c < to).map((c) => c - from));
     const left = { ...seg, text: chars.slice(0, best).join(''), hl: pick(seg.hl, 0, best), slow: pick(seg.slow, 0, best) };
     const right = { ...seg, text: chars.slice(best).join(''), join: 'line', hl: pick(seg.hl, best, chars.length), slow: pick(seg.slow, best, chars.length) };
@@ -306,22 +302,6 @@
     return out;
   }
 
-  // ---------- clean mode ----------
-  // Swearing and slurs keep their first letter, the rest become *. Same length, so highlights still line up.
-  const BAD = [
-    'fuck\\w*', 'motherfuck\\w*', 'shit\\w*', 'bullshit', 'bitch\\w*', 'cunts?', 'dicks?', 'dickhead\\w*', 'cocks?', 'cocksuck\\w*',
-    'pussy', 'pussies', 'assholes?', 'bastards?', 'whores?', 'sluts?', 'twats?', 'wank\\w*', 'pricks?', 'damn', 'goddamn\\w*',
-    'nigg\\w*', 'fags?', 'faggots?', 'retards?', 'retarded', 'trann(?:y|ies)', 'chinks?', 'spics?', 'kikes?', 'dykes?', 'coons?',
-    'scheiße', 'scheisse', 'arschloch', 'fotze', 'hurensohn', 'wichser',
-    'putas?', 'mierda', 'pendejos?', 'cabr[oó]n(?:es)?', 'merde', 'putain', 'salope',
-  ];
-  const BAD_RE = new RegExp(`(?<![\\p{L}])(?:${BAD.join('|')})(?![\\p{L}])`, 'giu');
-  const BAD_CJK = /(他妈的|操你|傻逼|妈的|씨발|시발|병신|クソ|くそ|死ね)/gu;
-  function censor(text) {
-    const mask = (w) => [...w].map((c, i) => (i === 0 ? c : '*')).join('');
-    return text.replace(BAD_RE, mask).replace(BAD_CJK, mask);
-  }
-
   // Is this line just the song's title being sung? ("Blinded by the lights" for "Blinding Lights")
   function isTitleLine(text, title) {
     if (!title) return false;
@@ -333,7 +313,7 @@
     return [...main].every((c, i) => !/[\p{L}\p{N}]/u.test(c) || hl.has(i));
   }
 
-  const api = { censor, weight, isTitleLine, norm, isNote, isVocableFragment, findBackgroundPhrases, splitBacking, splitRepeats, titleWords, highlightWords, highlightChars, stripNotes, analyzeLine };
+  const api = { weight, isTitleLine, norm, isNote, isVocableFragment, findBackgroundPhrases, splitBacking, splitRepeats, titleWords, highlightWords, highlightChars, stripNotes, analyzeLine };
   if (typeof module !== 'undefined') module.exports = api;
   else root.LyricText = api;
 })(this);
