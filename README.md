@@ -24,6 +24,7 @@ The overlay is click-through, so you can keep using your PC while it runs.
 Timing is saved per song. The tray menu also has:
 
 - **Start with Windows.**
+- **Lock in:** draw a box over what you're reading, and lyrics jump across it to the other side (a few letters may poke in). If there's no room there, the rest becomes a sentence of its own elsewhere. The ending and ♪ notes ignore it. Click **Stop locking in** to turn it off.
 - **Open my lyrics folder:** drop your own `.lrc` files there, named `Title.lrc` or `Artist - Title.lrc`.
 
 ## What it does with the lyrics
@@ -32,6 +33,7 @@ Timing is saved per song. The tray menu also has:
 - **♪-only lines** show the note in the center of the screen.
 - **Manual tuning:** if the lyrics are out of step with a particular video, fix the timing with the keys above. It's saved for that song.
 - **Commas** break sentences into smaller fragments spread across the screen, except in fast rap lines.
+- **Every word** is its own box, tilted by up to 3° its own way.
 - **Repeats** ("stay, stay, stay", "tell me why, tell me why") step across the screen as a staircase.
 - **Long lines** are cut into pieces and take longer to type in, including long Japanese lines.
 - **The song's title**, when it's sung, is highlighted.

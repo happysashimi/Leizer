@@ -1,6 +1,6 @@
 // Electron main process: starts the Python media bridge, looks up lyrics,
 // keeps per-song timing, and drives a transparent, click-through overlay window.
-const { app, BrowserWindow, Tray, Menu, nativeImage, screen, globalShortcut, desktopCapturer, shell, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, screen, globalShortcut, desktopCapturer, shell, dialog, ipcMain } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -155,6 +155,43 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
+// ---------- lock in ----------
+// You draw a box over what you're reading, and lyrics flow around it until you turn it off.
+let zone = null;    // { x, y, w, h } on the primary display
+let lockWin = null; // the drawing screen, while it's open
+
+function lockIn() {
+  if (zone) return setZone(null);
+  if (lockWin) return lockWin.focus();
+  lockWin = new BrowserWindow({
+    ...screen.getPrimaryDisplay().bounds, // same area as the overlay, so the coordinates match
+    show: false,
+    transparent: true,
+    frame: false,
+    resizable: false,
+    movable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  lockWin.setAlwaysOnTop(true, 'screen-saver');
+  lockWin.once('ready-to-show', () => { lockWin.show(); lockWin.focus(); });
+  lockWin.on('closed', () => { lockWin = null; });
+  lockWin.loadFile(path.join(__dirname, 'renderer', 'lockin.html'));
+}
+function setZone(rect) {
+  zone = rect;
+  send('zone', zone);
+  toast(zone ? 'Locked in: lyrics go around your box' : 'Lock in is off');
+  updateTray();
+}
+ipcMain.on('lockin', (e, rect) => {
+  if (!lockWin || e.sender !== lockWin.webContents) return;
+  lockWin.close();
+  if (rect) setZone(rect);
+});
+
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
 }
@@ -238,7 +275,7 @@ function updateTray(status = tray?._status || 'Waiting for music…') {
         checked: app.isPackaged && app.getLoginItemSettings().openAtLogin,
         click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked }); updateTray(); },
       },
-      { label: 'Terms of use', click: () => shell.openPath(termsPath()) },
+      { label: zone ? 'Stop locking in' : 'Lock in', click: lockIn },
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() },
     ])

@@ -17,6 +17,7 @@ let colorMode = 'legacy';          // colour theory mode, from the tray (Ctrl+Al
 let scheme = null;                 // { hue, bar } for the whole screen in colour-theory modes
 let songRate = null;               // this song's usual seconds per (weighted) letter
 let bgSet = new Set();             // background phrases found by the whole-song scan
+let zone = null;                   // "lock in" box { x, y, w, h }: lines flow around it
 let shownIndex = -1;
 let lastPos = 0;
 let lastLineIndex = -1;            // index of the final sung line
@@ -36,6 +37,7 @@ window.bridge.on('lyrics', (l) => {
   clearAll(); // null = still searching, or nothing found
 });
 window.bridge.on('sync', (v) => { sync = v; });
+window.bridge.on('zone', (z) => { zone = z; placeCaption(); });
 window.bridge.on('toast', (t) => showCaption(t));
 window.bridge.on('backdrop', (b) => { backdrop = b; updateScheme(); });
 window.bridge.on('colormode', (m) => {
@@ -154,14 +156,17 @@ function makeBox(text, cls, hl, slow) {
 
 // Builds one lyric line as a cluster of boxes, laid out relative to each other.
 // raw: show the text as one box, no splitting (♪ lines, the song title)
-function buildCluster(text, size, { raw = false, gap = 4 } = {}) {
+// loose: every word is turned by itself, up to MAX_TILT. Nothing around it is turned as well,
+//        so that's the whole angle you see. Set once here, so words never wobble.
+const MAX_TILT = 3;
+function buildCluster(text, size, { raw = false, gap = 4, loose = false } = {}) {
   const segs = raw
     ? [{ text, kind: 'main', join: 'start', hl: new Set(), slow: new Set() }]
     : T.analyzeLine(text, { bgSet, title: lyrics && lyrics.title, gap });
   const cluster = document.createElement('div');
   cluster.className = 'cluster' + (Math.random() < 0.12 ? ' accent' : '');
   cluster.style.setProperty('--size', `${size}px`);
-  cluster.style.setProperty('--tilt', `${rand(-2.5, 2.5).toFixed(2)}deg`);
+  cluster.style.setProperty('--tilt', loose ? '0deg' : `${rand(-2.5, 2.5).toFixed(2)}deg`);
   cluster.style.visibility = 'hidden';
   stage.appendChild(cluster);
 
@@ -202,13 +207,13 @@ function buildCluster(text, size, { raw = false, gap = 4 } = {}) {
       // broken apart, but same height and angle so it still reads as a sentence
       x = prev.x + prev.w + size * rand(0.45, 0.8);
       y = prev.y + prev.h * rand(-0.12, 0.12);
-      b.box.style.transform = `rotate(${rand(-1.5, 1.5).toFixed(2)}deg)`;
+      if (!loose) b.box.style.transform = `rotate(${rand(-1.5, 1.5).toFixed(2)}deg)`;
     } else if (b.join === 'frag') {
       // sentence fragments after a comma: like a row but further apart, each one a step lower
       x = prev.x + prev.w + size * rand(0.8, 1.3);
       y = prev.y + prev.h * rand(0.35, 0.55);
       if (bgvBottom != null) y = Math.max(y, bgvBottom + size * 0.05);
-      b.box.style.transform = `rotate(${rand(-2, 2).toFixed(2)}deg)`;
+      if (!loose) b.box.style.transform = `rotate(${rand(-2, 2).toFixed(2)}deg)`;
     }
     b.box.style.left = `${x}px`;
     b.box.style.top = `${y}px`;
@@ -229,7 +234,13 @@ function buildCluster(text, size, { raw = false, gap = 4 } = {}) {
   cluster.style.width = `${w}px`;
   cluster.style.height = `${h}px`;
 
-  return { cluster, boxes, letters: built.flatMap((b) => b.letters), w, h };
+  if (loose) {
+    for (const el of cluster.querySelectorAll('.word')) {
+      el.tilt = `rotate(${rand(-MAX_TILT, MAX_TILT).toFixed(2)}deg)`;
+      el.style.transform = el.tilt;
+    }
+  }
+  return { cluster, built, boxes, letters: built.flatMap((b) => b.letters), w, h, size };
 }
 
 // Put a cluster on screen at x,y, choose ink per box, and reveal it.
@@ -264,10 +275,11 @@ function showLine(text, gap) {
   stage.querySelectorAll('.cluster.note').forEach(fadeOut);
 
   const sung = sungFor(text, gap);
-  const c = buildCluster(text, Math.round(rand(24, 34)), { gap: sung });
-  const { x, y } = findSpot(c);
+  const c = buildCluster(text, Math.round(rand(24, 34)), { gap: sung, loose: true });
+  const { x, y } = zone ? flowSpot(c) : findSpot(c);
   clearSpot(c, x, y);
   reveal(c, x, y);
+  settle(c);
   const typing = typeIn(c.letters, sung);
   setTimeout(() => fadeOut(c.cluster), Math.max(gap * 1000, typing) + 3000);
 }
@@ -361,6 +373,167 @@ function showSongTitle({ perLetter = 55, hold = 7500 } = {}) {
   setTimeout(() => fadeOut(card), hold);
 }
 
+// ---------- "lock in": lines flow around the box ----------
+// The box is an obstacle, not a new layout: a line keeps its size and spacing and runs up to the
+// box, where a word may poke in by a few letters. A word that would go deeper moves, whole, to the
+// other side, and the line carries on from there. No room left on that side? Then the rest breaks
+// off and becomes a sentence of its own, at its own random spot, under the same rules.
+// The ending (last line, title card) and "♪" lines ignore the box.
+const MAX_INSIDE = 3; // letters of one word that may be in the box
+
+function hitsZone(x, y, w, h) {
+  return !!zone && x < zone.x + zone.w && x + w > zone.x && y < zone.y + zone.h && y + h > zone.y;
+}
+
+// a cluster's words in sung order, with where they sit in it
+function wordsOf(c) {
+  return c.built.flatMap((b) => [...b.box.querySelectorAll('.word')].map((el, i) => ({
+    el, first: i === 0, kind: b.kind, join: b.join,
+    x: b.box.offsetLeft + el.offsetLeft, y: b.box.offsetTop + el.offsetTop,
+    w: el.offsetWidth, h: el.offsetHeight,
+    letters: [...el.children].map((s) => s.offsetWidth),
+  })));
+}
+
+// How far right a word at x,y has to move to clear the box. 0 = it's fine there.
+function jumpFor(w, x, y, gap) {
+  if (!hitsZone(x, y, w.w, w.h)) return 0;
+  let inside = 0, at = x;
+  for (const l of w.letters) { at += l; if (at > zone.x + 1) inside++; }
+  if (inside <= MAX_INSIDE && inside < w.letters.length) return 0;
+  return zone.x + zone.w + gap - x;
+}
+
+// Where the words land if their first one starts at X,Y. Stops at the first word there's no room
+// for: fewer rects than words means the rest has to go somewhere else.
+// rest: these words already broke off from the start of their line.
+function flow(words, X, Y, gap, rest) {
+  const right = innerWidth * 0.99, first = words[0];
+  const out = [];
+  let dx = 0, prevKind = null, mainDx = 0;
+  for (const w of words) {
+    const nx = X + w.x - first.x, y = Y + w.y - first.y;
+    if (w.first && out.length) {
+      const bgv = w.kind === 'bgv', afterBgv = prevKind === 'bgv';
+      if (bgv && !afterBgv) mainDx = dx;
+      if (!bgv && afterBgv) dx = mainDx; // backing vocals don't push the line along
+      if (bgv) dx = Math.max(dx, X - nx); // their line may have broken off past where they'd sit
+      if (w.join === 'line') {
+        if (rest) break; // a new line underneath a broken-off piece: a piece of its own
+        dx = 0;          // otherwise it starts from the left again
+      }
+    }
+    prevKind = w.kind;
+    dx += jumpFor(w, nx + dx, y, gap);
+    if (out.length && nx + dx + w.w > right) break;
+    out.push({ x: nx + dx, y, w: w.w, h: w.h });
+  }
+  return out;
+}
+
+// the strips left, right, above and below the box: where a line can start
+function startAreas() {
+  const L = innerWidth * 0.02, T0 = innerHeight * 0.03, R = innerWidth * 0.98, B = innerHeight * 0.94;
+  const area = (x0, y0, x1, y1) => ({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+  const zr = zone.x + zone.w + 10, zb = zone.y + zone.h + 4;
+  return [
+    area(L, T0, Math.min(R, zone.x), B), area(Math.max(L, zr), T0, R, B),
+    area(L, T0, R, Math.min(B, zone.y - 4)), area(L, Math.max(T0, zb), R, B),
+  ];
+}
+
+// Finds a spot for a line around the box, and for every piece of it that has to break off.
+function flowSpot(c) {
+  const words = wordsOf(c), rects = [];
+  const taken = [...stage.querySelectorAll('.cluster, .endcard')].filter((o) => o !== c.cluster).flatMap(rectsOf);
+  c.pieces = 0;
+  while (rects.length < words.length) {
+    const piece = pieceSpot(words.slice(rects.length), c.size * 0.35, taken, c.pieces++)
+      .map((r) => ({ left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }));
+    rects.push(...piece);
+    taken.push(...piece);
+  }
+  c.words = words;
+  c.cluster.rects = rects;
+  return { x: rects[0].left - words[0].x, y: rects[0].top - words[0].y };
+}
+
+// n words fit: where to break? At the last comma (or other break in the line) if there is one,
+// else right there, but never leaving a single word for the next piece.
+function breakAt(words, n) {
+  if (n >= words.length) return n;
+  for (let k = n; k >= 2; k--) {
+    const next = words[k];
+    if (next.kind !== 'bgv' && (next.first || /[,;.!?、，。！？]$/.test(words[k - 1].el.textContent))) return k;
+  }
+  const mainLeft = words.slice(n).filter((w) => w.kind !== 'bgv').length;
+  return mainLeft === 1 && n >= 3 ? n - 1 : n;
+}
+
+// Random spot for one piece, at any height like always, so lines regularly meet the box and cross
+// it. Takes the first spot that's on screen and clear of other text; otherwise the closest to that.
+function pieceSpot(words, gap, taken, nth) {
+  const W = innerWidth, H = innerHeight, first = words[0];
+  const width = Math.max(...words.map((w) => w.x + w.w)) - first.x;
+  const areas = startAreas().filter((a) => a.w >= first.w && a.h >= first.h);
+  if (!areas.length) {
+    // no room to start anywhere (the box covers everything, or one huge word): still show it, along
+    // the bottom edge on the side with the most room
+    const leftSide = zone.x >= W - (zone.x + zone.w);
+    const x = leftSide ? W * 0.02 : Math.max(W * 0.02, W * 0.98 - width);
+    const drop = Math.max(...words.map((w) => w.y + w.h)) - first.y; // how far it reaches below its first word
+    const y = H * 0.94 - drop - nth * first.h * 1.3;
+    const all = words.map((w) => ({ x: x + w.x - first.x, y: y + w.y - first.y, w: w.w, h: w.h }));
+    const n = all.findIndex((r) => r.x + r.w > W * 0.99);
+    return n < 0 ? all : all.slice(0, Math.max(1, n));
+  }
+  const top = Math.min(...areas.map((a) => a.y)), low = Math.max(...areas.map((a) => a.y + a.h)) - first.h;
+  let best = null, bestBad = Infinity;
+  for (let t = 0; t < 200; t++) {
+    const Y = rand(top, low);
+    const here = areas.filter((s) => Y >= s.y && Y + first.h <= s.y + s.h);
+    if (!here.length) continue;
+    // beside the box, mostly start on the left, so the line has a box to cross
+    const a = here.length > 1 && Math.random() < 0.25 ? here[here.length - 1] : here[0];
+    const X = rand(a.x, Math.max(a.x, Math.min(a.x + a.w - first.w, W * 0.98 - width)));
+    const rects = flow(words, X, Y, gap, nth > 0);
+    rects.length = breakAt(words, rects.length);
+    const left = words.length - rects.length;
+    let bad = 0;
+    if (left && nth) bad += 3000;                             // one break per line, if it can be helped
+    if (left && (left < 2 || rects.length < 2)) bad += 3000;  // and no single words left on their own
+    for (const r of rects) {
+      const offX = Math.max(0, -r.x) + Math.max(0, r.x + r.w - W);
+      const offY = Math.max(0, H * 0.02 - r.y) + Math.max(0, r.y + r.h - H * 0.95);
+      bad += (offX * r.h + offY * r.w) * 20;
+      for (const o of taken) {
+        const ox = Math.max(0, Math.min(r.x + r.w, o.right + 30) - Math.max(r.x, o.left - 30));
+        const oy = Math.max(0, Math.min(r.y + r.h, o.bottom + 20) - Math.max(r.y, o.top - 20));
+        bad += ox * oy;
+      }
+    }
+    if (bad < bestBad) { best = rects; bestBad = bad; }
+    if (bad === 0) break;
+  }
+  return best || flow(words, areas[0].x, areas[0].y, gap, nth > 0);
+}
+
+// what a line really covers: its words if it flows around the box, else the whole cluster
+const rectsOf = (o) => o.rects || [o.getBoundingClientRect()];
+
+// Move the words of a flowing line to where flowSpot put them.
+function settle(c) {
+  if (!c.words) return;
+  const X = parseFloat(c.cluster.style.left), Y = parseFloat(c.cluster.style.top);
+  c.boxes.forEach((b) => b.classList.remove('ink-dark')); // ink is per word here
+  c.words.forEach((w, i) => {
+    const r = c.cluster.rects[i];
+    w.el.style.transform = `translate(${r.left - X - w.x}px, ${r.top - Y - w.y}px) ${w.el.tilt || ''}`;
+    w.el.classList.add('own');
+    paint(w.el, r.left, r.top, w.w, w.h);
+  });
+}
+
 // ---------- placement & background ----------
 
 // random spot that doesn't overlap what's on screen; wide lines may run off the right edge
@@ -375,10 +548,9 @@ function findSpot(c) {
     const x = rand(W * 0.05, Math.max(W * 0.05, W * 0.95 - c.w));
     const y = rand(H * 0.07, Math.max(H * 0.07, H * 0.88 - c.h));
     let overlap = 0;
-    const tilt = c.w * 0.05;
     for (const r of others) {
       const ox = Math.max(0, Math.min(x + c.w, r.right + 30) - Math.max(x, r.left - 30));
-      const oy = Math.max(0, Math.min(y + c.h + tilt, r.bottom + 20) - Math.max(y - tilt, r.top - 20));
+      const oy = Math.max(0, Math.min(y + c.h, r.bottom + 20) - Math.max(y, r.top - 20));
       overlap += ox * oy;
     }
     if (overlap < bestOverlap) { best = { x, y }; bestOverlap = overlap; }
@@ -391,9 +563,9 @@ function findSpot(c) {
 function clearSpot(c, x, y) {
   for (const o of stage.querySelectorAll('.cluster')) {
     if (o === c.cluster) continue;
-    const r = o.getBoundingClientRect();
-    const tilt = c.w * 0.05; // lines are tilted up to 2.5°, so they reach a bit higher/lower
-    const hit = x < r.right + 10 && x + c.w > r.left - 10 && y - tilt < r.bottom + 6 && y + c.h + tilt > r.top - 6;
+    const mine = c.cluster.rects || [{ left: x, top: y, right: x + c.w, bottom: y + c.h }];
+    const hit = rectsOf(o).some((r) => mine.some((m) =>
+      m.left < r.right + 10 && m.right > r.left - 10 && m.top < r.bottom + 6 && m.bottom > r.top - 6));
     if (!hit) continue;
     if (o.classList.contains('out')) { o.remove(); continue; } // already going: go now
     o.style.transition = 'opacity 250ms ease, filter 250ms ease, transform 250ms ease';
@@ -451,9 +623,23 @@ function fadeOut(el) {
 function fadeAll() { stage.querySelectorAll('.cluster, .endcard').forEach(fadeOut); }
 function clearAll() { shownIndex = -1; fadeAll(); }
 
+// The note sits bottom-left; if the "lock in" box is there, in the first free corner.
+function placeCaption() {
+  for (const k of ['left', 'top', 'bottom']) caption.style[k] = '';
+  if (!zone) return;
+  const w = caption.offsetWidth, h = caption.offsetHeight;
+  const right = innerWidth - 28 - w, low = innerHeight - 70 - h;
+  const spot = [[28, low], [28, 28], [right, low], [right, 28]].find(([x, y]) => !hitsZone(x, y, w, h));
+  if (!spot) return;
+  caption.style.left = `${spot[0]}px`;
+  caption.style.top = `${spot[1]}px`;
+  caption.style.bottom = 'auto';
+}
+
 let captionTimer;
 function showCaption(text) {
   caption.textContent = text;
+  placeCaption();
   caption.classList.add('show');
   clearTimeout(captionTimer);
   captionTimer = setTimeout(() => caption.classList.remove('show'), 4000);

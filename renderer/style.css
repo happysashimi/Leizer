@@ -39,14 +39,16 @@ html, body {
 
 /* on bright backgrounds: dark ink, light halo */
 .box { transition: color 400ms ease; }
-.box.ink-dark {
+.box.ink-dark, .word.ink-dark {
   --ink: #17120f;
   text-shadow:
     0 1px 1px rgba(255, 255, 255, 0.8),
     0 0 12px rgba(255, 255, 255, 0.65),
     0 0 26px rgba(255, 255, 255, 0.35);
 }
-.cluster.accent .box.ink-dark { --ink: #a3150c; }
+.cluster.accent .box.ink-dark, .cluster.accent .word.ink-dark { --ink: #a3150c; }
+/* lines that flow around the "lock in" box: words end up far apart, so each has its own ink */
+.word.own { color: var(--ink); }
 
 /* words that say the song's title */
 .ch.hl {
@@ -194,7 +196,7 @@ html, body {
 html.gay { animation: hue-spin 5s linear infinite; }
 @keyframes hue-spin { to { --hue: 360; } }
 html.gay .box .ch { color: hsl(calc(var(--hue) + var(--i, 0) * 14) 95% 68%); }
-html.gay .box.ink-dark .ch { color: hsl(calc(var(--hue) + var(--i, 0) * 14) 90% 36%); }
+html.gay .box.ink-dark .ch, html.gay .box .ink-dark .ch { color: hsl(calc(var(--hue) + var(--i, 0) * 14) 90% 36%); }
 html.gay .box .ch.hl { text-shadow: 0 1px 1px rgba(0,0,0,.95), 0 0 12px hsl(calc(var(--hue) + var(--i, 0) * 14) 95% 55%); }
 html.gay #caption { border-left-color: hsl(var(--hue) 95% 60%); transition: opacity 600ms ease; }
 html.gay .box { --accent: #ffffff; } /* loading flash: white, between the rainbow */
