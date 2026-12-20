@@ -6,7 +6,7 @@ The overlay is click-through, so you can keep using your PC while it runs.
 
 ## Install
 
-1. Download `Leizer-v1-Setup-0.0.1.exe` from [Releases](../../releases).
+1. Download `Leizer-v1-Setup-0.0.3.exe` from [Releases](../../releases).
 2. Run it. Windows may say "Windows protected your PC" because the app isn't code-signed: click **More info → Run anyway**.
 3. Agree to the [terms](TERMS.md) (Leizer shows lyrics written by other people, and can't vet them).
 4. Play a song. Leizer lives in the tray (bottom right).
