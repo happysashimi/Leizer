@@ -203,6 +203,12 @@ function buildCluster(text, size, { raw = false, gap = 4 } = {}) {
       x = prev.x + prev.w + size * rand(0.45, 0.8);
       y = prev.y + prev.h * rand(-0.12, 0.12);
       b.box.style.transform = `rotate(${rand(-1.5, 1.5).toFixed(2)}deg)`;
+    } else if (b.join === 'frag') {
+      // sentence fragments after a comma: like a row but further apart, each one a step lower
+      x = prev.x + prev.w + size * rand(0.8, 1.3);
+      y = prev.y + prev.h * rand(0.35, 0.55);
+      if (bgvBottom != null) y = Math.max(y, bgvBottom + size * 0.05);
+      b.box.style.transform = `rotate(${rand(-2, 2).toFixed(2)}deg)`;
     }
     b.box.style.left = `${x}px`;
     b.box.style.top = `${y}px`;

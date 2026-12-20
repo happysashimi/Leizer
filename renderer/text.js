@@ -79,6 +79,7 @@
     const n = words.map(norm);
     const same = (a, b, k) => { for (let j = 0; j < k; j++) if (!n[a + j] || n[a + j] !== n[b + j]) return false; return true; };
     const cuts = new Set();
+    const runs = []; // { start, unit, cuts: [] } so the line check can re-line them up later
     let firstStart = -1;
     let i = 0;
     while (i < words.length) {
@@ -86,15 +87,17 @@
       for (let k = 1; k <= 3 && !unit; k++) if (i + 2 * k <= words.length && same(i, i + k, k)) unit = k;
       if (!unit) { i++; continue; }
       if (firstStart < 0) firstStart = i;
+      const run = { start: i, unit, cuts: [] };
+      runs.push(run);
       let j = i + unit;
-      while (j + unit <= words.length && same(i, j, unit)) { cuts.add(j); j += unit; }
+      while (j + unit <= words.length && same(i, j, unit)) { cuts.add(j); run.cuts.push(j); j += unit; }
       // an unfinished repeat right after the run ("…tell me why, tell me…") is its own step too
       let p = 0;
       while (p < unit - 1 && j + p < words.length && n[j + p] && n[j + p] === n[i + p]) p++;
-      if (p > 0) { cuts.add(j); j += p; }
+      if (p > 0) { cuts.add(j); run.cuts.push(j); j += p; }
       i = j;
     }
-    return { cuts, firstStart };
+    return { cuts, firstStart, runs, same };
   }
 
   // words -> ranges [start, end). "Stay, stay, stay with me" -> [0,1] [1,2] [2,5]
@@ -230,6 +233,7 @@
   //   stair - repeat at the start ("Stay, stay, stay with me"): steps across and up/down
   //   row   - repeat mid-sentence ("Lately I've been, I've been losing sleep"):
   //           same height, broken apart, still reads as one sentence
+  //   frag  - after a comma, not CJK: like a row, pulled further apart, each piece a step lower
   // weighted length: a CJK character carries about as much as 2.5 Latin letters
   const weight = (t) => [...t].reduce((n, c) => n + (CJK.test(c) ? 2.5 : 1), 0);
 
@@ -247,18 +251,40 @@
     // where to cut, and why
     const cuts = new Map(); // word index -> join type
     const rep = findRepeats(words);
-    const repeatJoin = rep.firstStart > 0 ? 'row' : 'stair';
-    for (const i of rep.cuts) cuts.set(i, repeatJoin);
-    // commas break lines, unless the line is sung so fast (rap) that breaking it reads badly
-    if (!fast) {
-      words.forEach((w, i) => {
-        if (i + 1 < words.length && !cuts.has(i + 1) && (PAUSE_END.test(w) || STOP_END.test(w))) cuts.set(i + 1, 'line');
-      });
+    // A repeat that could be cut in more than one place is cut where the punctuation is:
+    // "Why? Tell me why, tell me why" -> "tell me why" | "tell me why", not "why tell me" | ...
+    const punctAt = (c) => c > 0 && /[,;.!?、，]$/.test(words[c - 1]);
+    let firstStart = -1;
+    const repCuts = [];
+    for (const run of rep.runs) {
+      let best = run.cuts, bestStart = run.start;
+      if (run.unit > 1) {
+        const fullFrom = (s) => { const out = []; for (let c = s + run.unit; c + run.unit <= words.length && rep.same(s, c, run.unit); c += run.unit) out.push(c); return out; };
+        let bestHits = run.cuts.filter(punctAt).length;
+        for (let p = 1; p < run.unit; p++) {
+          const alt = fullFrom(run.start + p);
+          const hits = alt.filter(punctAt).length;
+          if (alt.length && hits > bestHits) { best = alt; bestStart = run.start + p; bestHits = hits; }
+        }
+      }
+      if (firstStart < 0) firstStart = bestStart;
+      repCuts.push(...best);
     }
+    const repeatJoin = firstStart > 0 ? 'row' : 'stair';
+    for (const i of repCuts) cuts.set(i, repeatJoin);
     // spaces between CJK phrases work like commas
     if (!fast) {
       words.forEach((w, i) => {
         if (i > 0 && !cuts.has(i) && CJK.test(w) && CJK.test(words[i - 1])) cuts.set(i, 'line');
+      });
+    }
+    // Lines last, once everything else is ruled out:
+    // commas break lines, unless the line is sung so fast (rap) that breaking it reads badly
+    // not CJK: the pieces sit side by side like a row, each a step lower ('frag')
+    const commaJoin = CJK.test(clean) ? 'line' : 'frag';
+    if (!fast) {
+      words.forEach((w, i) => {
+        if (i + 1 < words.length && !cuts.has(i + 1) && (PAUSE_END.test(w) || STOP_END.test(w))) cuts.set(i + 1, commaJoin);
       });
     }
 
