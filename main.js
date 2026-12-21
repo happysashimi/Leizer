@@ -186,6 +186,21 @@ function setZone(rect) {
   toast(zone ? 'Locked in: lyrics go around your box' : 'Lock in is off');
   updateTray();
 }
+// The overlay covers the main screen. When screens change (a monitor plugged in or out, a new main
+// screen, a new scale or resolution), resize it to the new one; otherwise it stays the old size in a corner.
+let fitTimer = null;
+function fitToScreen() {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => { // Windows sends several changes in a row; act once they settle
+    if (!win || win.isDestroyed()) return;
+    const want = screen.getPrimaryDisplay().bounds, have = win.getBounds();
+    const near = (a, b) => Math.abs(a - b) <= 2; // display scaling can round a pixel either way
+    if (near(want.x, have.x) && near(want.y, have.y) && near(want.width, have.width) && near(want.height, have.height)) return;
+    win.setBounds(want);
+    if (lockWin) lockWin.close();  // a box half drawn on the old screen
+    if (zone) setZone(null);       // a box drawn on the old screen no longer marks the same spot
+  }, 500);
+}
 ipcMain.on('lockin', (e, rect) => {
   if (!lockWin || e.sender !== lockWin.webContents) return;
   lockWin.close();
@@ -360,6 +375,7 @@ app.whenReady().then(() => {
   loadSettings();
   if (!askTerms()) return app.quit();
   createWindow();
+  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);
   win.webContents.on('did-finish-load', () => send('colormode', settings.colorMode));
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
   tray.on('click', toggle);

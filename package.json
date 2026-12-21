@@ -1,7 +1,7 @@
 {
   "name": "leizer",
   "productName": "Leizer v1",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Lyrics overlay for whatever is playing, typed across your screen",
   "author": "happysashimi",
   "license": "MIT",
