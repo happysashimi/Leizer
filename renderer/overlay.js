@@ -18,6 +18,8 @@ let scheme = null;                 // { hue, bar } for the whole screen in colou
 let songRate = null;               // this song's usual seconds per (weighted) letter
 let bgSet = new Set();             // background phrases found by the whole-song scan
 let zone = null;                   // "lock in" box { x, y, w, h }: lines flow around it
+let textScale = 1;                 // text size from the tray panel's slider (1 = normal)
+const sized = (px) => Math.round(px * textScale);
 let shownIndex = -1;
 let lastPos = 0;
 let lastLineIndex = -1;            // index of the final sung line
@@ -37,6 +39,7 @@ window.bridge.on('lyrics', (l) => {
   clearAll(); // null = still searching, or nothing found
 });
 window.bridge.on('sync', (v) => { sync = v; });
+window.bridge.on('textscale', (v) => { textScale = v; });
 window.bridge.on('zone', (z) => { zone = z; placeCaption(); });
 window.bridge.on('toast', (t) => showCaption(t));
 window.bridge.on('backdrop', (b) => { backdrop = b; updateScheme(); });
@@ -275,7 +278,7 @@ function showLine(text, gap) {
   stage.querySelectorAll('.cluster.note').forEach(fadeOut);
 
   const sung = sungFor(text, gap);
-  const c = buildCluster(text, Math.round(rand(24, 34)), { gap: sung, loose: true });
+  const c = buildCluster(text, sized(rand(24, 34)), { gap: sung, loose: true });
   const { x, y } = zone ? flowSpot(c) : findSpot(c);
   clearSpot(c, x, y);
   reveal(c, x, y);
@@ -287,7 +290,7 @@ function showLine(text, gap) {
 // "♪": dead center, gently pulsing, until the next line
 function showNote(text) {
   fadeAll();
-  const c = buildCluster(text.trim(), 44, { raw: true });
+  const c = buildCluster(text.trim(), sized(44), { raw: true });
   c.cluster.classList.add('note', 'centered');
   c.cluster.style.setProperty('--tilt', '0deg');
   reveal(c, (innerWidth - c.w) / 2, (innerHeight - c.h) / 2);
@@ -305,7 +308,7 @@ function showFinale(text, gap) {
     return;
   }
   const sung = sungFor(text, gap || 4);
-  const c = buildCluster(text, 40, { gap: sung });
+  const c = buildCluster(text, sized(40), { gap: sung });
   c.cluster.classList.add('centered');
   c.cluster.style.setProperty('--tilt', '0deg');
   reveal(c, (innerWidth - c.w) / 2, (innerHeight - c.h) / 2);
@@ -347,10 +350,10 @@ function showSongTitle({ perLetter = 55, hold = 7500 } = {}) {
 
   // scale the title down until it fits ~80% of the screen width
   const maxW = innerWidth * 0.8;
-  let size = 46;
+  let size = sized(46);
   card.style.setProperty('--size', `${size}px`);
   if (title.box.offsetWidth > maxW) {
-    size = Math.max(22, Math.floor((size * maxW) / title.box.offsetWidth));
+    size = Math.max(sized(22), Math.floor((size * maxW) / title.box.offsetWidth));
     card.style.setProperty('--size', `${size}px`);
   }
   const tooLong = title.box.offsetWidth > maxW; // even at the smallest size

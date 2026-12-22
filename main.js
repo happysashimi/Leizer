@@ -1,24 +1,34 @@
 // Electron main process: starts the Python media bridge, looks up lyrics,
 // keeps per-song timing, and drives a transparent, click-through overlay window.
-const { app, BrowserWindow, Tray, Menu, nativeImage, screen, globalShortcut, desktopCapturer, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, Tray, nativeImage, screen, globalShortcut, desktopCapturer, shell, dialog, ipcMain } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { findLyrics, splitTitle, setLocalDir } = require('./lyrics');
 const { detectSource } = require('./source');
-const { palette, MODES } = require('./renderer/color');
+const { palette, schemeFor, MODES } = require('./renderer/color');
 
 // ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { colorMode: 'legacy' };
+let settings = { colorMode: 'legacy', textScale: 1 };
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
   if (!MODES.some((m) => m.id === settings.colorMode)) settings.colorMode = 'legacy';
+  settings.textScale = clampScale(settings.textScale);
+}
+function saveSettings() {
+  try { fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1)); } catch {}
+}
+const clampScale = (v) => (Number.isFinite(+v) ? Math.min(2, Math.max(0.5, +v)) : 1);
+function setTextScale(v, save) {
+  settings.textScale = clampScale(v);
+  send('textscale', settings.textScale);
+  if (save) { saveSettings(); updateTray(); }
 }
 function setColorMode(id, announce = true) {
   settings.colorMode = id;
-  try { fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1)); } catch {}
+  saveSettings();
   send('colormode', id);
   if (announce) toast(`Colours: ${MODES.find((m) => m.id === id).label}`);
   updateTray();
@@ -109,6 +119,7 @@ function resetSync() {
 // ---------- what's behind the overlay ----------
 // A tiny (160x90) brightness map of the screen, so each lyric box can pick light or dark ink.
 let sampling = false;
+let screenLook = { pal: null, avg: null }; // last sample's main colours and average, for the panel
 async function sampleScreen() {
   if (sampling || !visible || !lyrics) return;
   sampling = true;
@@ -126,7 +137,12 @@ async function sampleScreen() {
       lum[i] = 0.0722 * b + 0.7152 * g + 0.2126 * r;
       rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b;
     }
-    send('backdrop', { w, h, lum, rgb, palette: palette(rgb, 3) });
+    const pal = palette(rgb, 3);
+    send('backdrop', { w, h, lum, rgb, palette: pal });
+    let r = 0, g = 0, bl = 0;
+    for (let i = 0; i < rgb.length; i += 3) { r += rgb[i]; g += rgb[i + 1]; bl += rgb[i + 2]; }
+    screenLook = { pal, avg: { r: r / (w * h), g: g / (w * h), b: bl / (w * h) } };
+    if (labelColor() !== panelLabel) pushPanel(); // the record's centre follows the colours
   } catch (e) {
     console.error('screen sample failed', e.message);
   } finally {
@@ -207,6 +223,114 @@ ipcMain.on('lockin', (e, rect) => {
   if (rect) setZone(rect);
 });
 
+// ---------- tray panel ----------
+// Left click on the tray icon opens a small panel just above it; clicking anywhere else closes it.
+// Right click hides or shows the lyrics.
+let panel = null, panelHidAt = 0;
+const PANEL_W = 520, PANEL_H = 292; // the cover's size (panel.css)
+
+// The record's centre shows the colour type: the original orange for Legacy, pride stripes for im gay,
+// otherwise the same colour the overlay picks for this screen.
+let panelLabel = null;
+function labelColor() {
+  if (settings.colorMode === 'legacy') return 'legacy';
+  if (settings.colorMode === 'gay') return 'gay';
+  const sc = schemeFor(settings.colorMode, screenLook.pal, screenLook.avg);
+  return sc ? sc.bar : 'legacy';
+}
+function pushPanel() {
+  if (panel && !panel.isDestroyed()) panel.webContents.send('panel', panelState());
+}
+function panelState() {
+  panelLabel = labelColor();
+  return {
+    status: tray?._status || 'Waiting for music…',
+    visible,
+    textScale: settings.textScale,
+    colorMode: settings.colorMode,
+    modes: MODES,
+    synced: sync.anchors.length ? `Synced (${sync.anchors.length} tap${sync.anchors.length > 1 ? 's' : ''})` : 'Not synced',
+    locked: !!zone,
+    playing: !!media?.playing,
+    label: panelLabel,
+    startup: app.isPackaged && app.getLoginItemSettings().openAtLogin,
+    canStartup: app.isPackaged, // only the installed app can register itself
+  };
+}
+function createPanel() {
+  panel = new BrowserWindow({
+    width: PANEL_W, height: PANEL_H,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  panel.setAlwaysOnTop(true, 'pop-up-menu');
+  panel.on('blur', hidePanel);
+  panel.on('closed', () => { panel = null; });
+  panel.webContents.on('did-finish-load', () => panel.webContents.send('panel', panelState()));
+  panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
+}
+function hidePanel() {
+  if (!panel || !panel.isVisible()) return;
+  panel.hide();
+  panelHidAt = Date.now();
+}
+// Sit just above the tray icon (or below it, if the taskbar is at the top), kept on screen, and never
+// under the mouse: an icon in the hidden-icons popup sits above the taskbar, and a panel opening under
+// the mouse would light up whichever letter it lands on.
+function placePanel() {
+  const t = tray.getBounds();
+  const { workArea: wa } = screen.getDisplayMatching(t);
+  const [, h] = panel.getSize();
+  const m = screen.getCursorScreenPoint();
+  const x = Math.round(Math.min(Math.max(t.x + t.width / 2 - PANEL_W / 2, wa.x + 4), wa.x + wa.width - PANEL_W - 4));
+  const below = t.y > wa.y + wa.height / 2;
+  let y = below ? wa.y + wa.height - h - 4 : wa.y + 4;
+  if (m.x >= x && m.x < x + PANEL_W && m.y >= y - 4 && m.y < y + h + 4) y = below ? m.y - h - 12 : m.y + 12;
+  y = Math.round(Math.min(Math.max(y, wa.y), wa.y + wa.height - h));
+  panel.setBounds({ x, y, width: PANEL_W, height: h });
+}
+function togglePanel() {
+  if (!panel) createPanel();
+  if (panel.isVisible()) return hidePanel();
+  if (Date.now() - panelHidAt < 250) return; // this click is what just closed it
+  panel.webContents.send('panel', { ...panelState(), opened: true }); // start fresh: no hover, no drawer
+  placePanel();
+  panel.show();
+  panel.focus();
+}
+ipcMain.on('panel', (e, name, arg) => {
+  if (!panel || e.sender !== panel.webContents) return;
+  switch (name) {
+    case 'height': {
+      const h = Math.min(Math.max(Math.ceil(+arg) || 0, 200), 900);
+      if (panel.getSize()[1] !== h) { panel.setSize(PANEL_W, h); if (panel.isVisible()) placePanel(); }
+      break;
+    }
+    case 'toggle': toggle(); break;
+    case 'textscale': setTextScale(arg, false); break;
+    case 'textscale-save': setTextScale(arg, true); toast(`Text size: ${Math.round(settings.textScale * 100)}%`); break;
+    case 'colormode': if (MODES.some((m) => m.id === arg)) setColorMode(arg); break;
+    case 'tap': tap(); break;
+    case 'earlier': nudge(-0.5); break;
+    case 'later': nudge(0.5); break;
+    case 'reset': resetSync(); break;
+    case 'lockin': hidePanel(); lockIn(); break;
+    case 'folder': hidePanel(); fs.mkdirSync(LYRICS_DIR(), { recursive: true }); shell.openPath(LYRICS_DIR()); break;
+    case 'startup': if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: !!arg }); updateTray(); } break;
+    case 'close': hidePanel(); break;
+    case 'quit': app.quit(); break;
+  }
+});
+
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
 }
@@ -241,7 +365,9 @@ async function onBridgeLine(line) {
   let msg;
   try { msg = JSON.parse(line); } catch { return; }
   const s = msg.state;
+  const wasPlaying = !!media?.playing;
   media = s;
+  if (!!s?.playing !== wasPlaying) pushPanel(); // the record turns only while something plays
   send('media', s);
   const key = s && s.title ? `${s.title}|${s.artist}` : null;
   if (key === currentKey) return;
@@ -264,37 +390,7 @@ function updateTray(status = tray?._status || 'Waiting for music…') {
   if (!tray) return;
   tray._status = status;
   tray.setToolTip(`Leizer v1: ${status}`);
-  const synced = sync.anchors.length ? `Synced (${sync.anchors.length} tap${sync.anchors.length > 1 ? 's' : ''})` : 'Not synced';
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: status, enabled: false },
-      { type: 'separator' },
-      { label: visible ? 'Hide overlay\tCtrl+Alt+L' : 'Show overlay\tCtrl+Alt+L', click: toggle },
-      { type: 'separator' },
-      { label: `Timing: ${synced}`, enabled: false },
-      { label: 'Sync: tap when you hear a line start\tCtrl+Alt+S', click: tap },
-      { label: 'Lyrics earlier\tCtrl+Alt+←', click: () => nudge(-0.5) },
-      { label: 'Lyrics later\tCtrl+Alt+→', click: () => nudge(0.5) },
-      { label: 'Reset timing for this song\tCtrl+Alt+R', click: resetSync },
-      { type: 'separator' },
-      {
-        label: 'Colours (Ctrl+Alt+C cycles)',
-        submenu: MODES.map((m) => ({ label: m.label, type: 'radio', checked: settings.colorMode === m.id, click: () => setColorMode(m.id) })),
-      },
-      { type: 'separator' },
-      { label: 'Open my lyrics folder (.lrc files)', click: () => { fs.mkdirSync(LYRICS_DIR(), { recursive: true }); shell.openPath(LYRICS_DIR()); } },
-      {
-        label: 'Start with Windows',
-        type: 'checkbox',
-        enabled: app.isPackaged, // only the installed app can register itself
-        checked: app.isPackaged && app.getLoginItemSettings().openAtLogin,
-        click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked }); updateTray(); },
-      },
-      { label: zone ? 'Stop locking in' : 'Lock in', click: lockIn },
-      { type: 'separator' },
-      { label: 'Quit', click: () => app.quit() },
-    ])
-  );
+  pushPanel();
 }
 
 function toggle() {
@@ -338,7 +434,7 @@ function askTerms() {
     });
     if (r === 0) {
       settings.acceptedTerms = TERMS_VERSION;
-      try { fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1)); } catch {}
+      saveSettings();
       return true;
     }
     if (r === 1) { shell.openPath(termsPath()); continue; }
@@ -376,9 +472,11 @@ app.whenReady().then(() => {
   if (!askTerms()) return app.quit();
   createWindow();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);
-  win.webContents.on('did-finish-load', () => send('colormode', settings.colorMode));
+  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); send('textscale', settings.textScale); });
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
-  tray.on('click', toggle);
+  tray.on('click', togglePanel);
+  tray.on('right-click', toggle); // right click hides the lyrics; again brings them back
+  createPanel(); // ready before the first click, so it opens instantly
   updateTray();
   globalShortcut.register('Control+Alt+L', toggle);
   globalShortcut.register('Control+Alt+S', tap);

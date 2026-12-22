@@ -1,0 +1,88 @@
+/* Brutalist cover: flat olive, the big LEIZER title, a record at the bottom edge.
+   Laid out on the 1540x864 reference, scaled to 520 wide. Each letter of LEIZER is a setting. */
+html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; }
+* { box-sizing: border-box; }
+#panel {
+  --fill: #df9235;                 /* the colour type's colour (orange for Legacy) */
+  position: relative; width: 520px; height: 292px; overflow: hidden;
+  background: #4f4c42; color: #fff;
+  font-family: "Bahnschrift", "Arial Narrow", sans-serif; font-stretch: condensed; font-weight: 700;
+  text-transform: uppercase;
+}
+#title { position: absolute; left: 27px; top: 31px; width: 469px; }
+
+/* a letter lit in the colour type's colour: the title image as a mask over a coloured block */
+.glow {
+  position: absolute; background: var(--fill); opacity: 0; transition: opacity 0.12s;
+  -webkit-mask: url(title-mask.png) no-repeat; /* white parts only, so ELIZAH and 0.0.5 stay dark */ -webkit-mask-size: 469px auto;
+}
+.glow.on { opacity: 1; }
+
+#disc {
+  position: absolute; left: 81px; top: 115px; width: 358px; height: 358px;
+  animation: spin 4s linear infinite paused;
+  transition: top 0.35s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.playing #disc { animation-play-state: running; }
+#disc img { width: 100%; display: block; }
+#label { position: absolute; inset: 0; background: var(--fill); -webkit-mask: url(label-mask.png) 0 0 / 100% 100%; }
+.legacy #label { display: none; } /* the record's own orange */
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* im gay: the whole word goes rainbow, and the record's centre runs through the rainbow one solid colour at a time */
+.gay #panel { --fill: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2f8bff, #9b4dff, #ff3bc4); }
+#rainbow {
+  position: absolute; left: 27px; top: 31px; width: 469px; height: 162px; display: none; /* the LEIZER letters, not AUDIO VISUALISER */
+  background: var(--fill); -webkit-mask: url(title-mask.png) 0 0 / 469px auto no-repeat;
+}
+.gay #rainbow { display: block; }
+.gay .glow { display: none; } /* every letter is already lit */
+.gay #label { background: #ff3b3b; animation: hues 8s linear infinite; }
+@keyframes hues {
+  0% { background: #ff3b3b; } 14% { background: #ff9a1f; } 28% { background: #ffe41f; } 43% { background: #3ddc4a; }
+  57% { background: #23c8d8; } 71% { background: #2f8bff; } 86% { background: #9b4dff; } 100% { background: #ff3b3b; }
+}
+
+.hit { position: absolute; cursor: pointer; }
+
+#tag {
+  position: absolute; top: 196px; padding: 2px 7px 3px; background: #111; color: #fff;
+  font-size: 13px; letter-spacing: 0.06em; white-space: nowrap; pointer-events: none;
+  opacity: 0; transition: opacity 0.12s;
+}
+#tag.on { opacity: 1; }
+
+/* the drawer: the record drops away and the setting takes its place */
+#drawer {
+  position: absolute; left: 0; right: 0; top: 200px; height: 92px; padding: 8px 27px 10px;
+  background: #4f4c42; transform: translateY(100%); transition: transform 0.35s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.open #drawer { transform: none; }
+.open #disc { top: 300px; }
+.view { display: none; height: 100%; }
+.view.on { display: block; }
+
+button {
+  font: inherit; color: #fff; background: #111; border: 0; border-radius: 0; cursor: pointer;
+  padding: 0 6px; height: 32px; letter-spacing: 0.05em; font-size: 14px;
+}
+button:hover { background: #000; outline: 2px solid #fff; outline-offset: -2px; }
+button.on { background: #fff; color: #111; }
+
+#modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#modes button { font-size: 13px; }
+#modes button.on { background: var(--fill); color: #111; }
+
+.line { display: flex; gap: 6px; align-items: center; }
+.line button { flex: 1; }
+#synced { margin: 9px 0 0; font-size: 13px; letter-spacing: 0.05em; opacity: 0.75; }
+
+input[type=range] { -webkit-appearance: none; flex: 1; height: 22px; background: transparent; margin: 0; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; background: #111; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 22px; margin-top: -8px; background: #fff; border: 2px solid #111; }
+#sizeOut { width: 46px; text-align: right; font-size: 18px; }
+#sample { height: 50px; margin-top: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center; white-space: nowrap; background: #111; }
+#sample span {
+  font-family: "Sitka Display", "Palatino Linotype", "Yu Mincho", "Noto Serif JP", serif;
+  font-weight: 600; font-stretch: normal; letter-spacing: 0.06em; text-transform: none; font-size: 29px; color: #efe9df;
+}

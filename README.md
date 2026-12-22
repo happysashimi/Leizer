@@ -21,11 +21,24 @@ The overlay is click-through, so you can keep using your PC while it runs.
 | Ctrl+Alt+R | Reset timing for this song |
 | Ctrl+Alt+C | Cycle colour modes |
 
-Timing is saved per song. The tray menu also has:
+Timing is saved per song.
 
-- **Start with Windows.**
-- **Lock in:** draw a box over what you're reading, and lyrics jump across it to the other side (a few letters may poke in). If there's no room there, the rest becomes a sentence of its own elsewhere. The ending and ♪ notes ignore it. Click **Stop locking in** to turn it off.
-- **Open my lyrics folder:** drop your own `.lrc` files there, named `Title.lrc` or `Artist - Title.lrc`.
+### The tray panel
+
+Left-click the tray icon to open the LEIZER cover. Each letter is a setting:
+
+| Letter | What it does |
+|---|---|
+| **L** | Lock in: draw a box over what you're reading, and lyrics jump across it to the other side (a few letters may poke in). If there's no room there, the rest becomes a sentence of its own elsewhere. The ending and ♪ notes ignore it. Click **L** again to stop. |
+| **E** | Colours: pick a colour mode |
+| **I** | Text size: 50% to 200%, with a preview |
+| **Z** | Sync, earlier, later, reset |
+| **E** | Hide / show lyrics |
+| **R** | Quit |
+
+The record turns while something is playing, and its centre shows the colour mode. Right-click the tray icon to hide or show lyrics. Esc or a click elsewhere closes the panel.
+
+Your own `.lrc` files go in the `lyrics` folder inside Leizer's data folder (`%APPDATA%\Leizer v1\lyrics`), named `Title.lrc` or `Artist - Title.lrc`.
 
 ## What it does with the lyrics
 
