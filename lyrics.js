@@ -3,6 +3,7 @@
 // (NetEase has a big catalog of Japanese / Vocaloid / Chinese songs with synced lyrics).
 const fs = require('fs');
 const path = require('path');
+const { romanisedKind, romajiToKana, romanizeSong, soundsAlike } = require('./romanize');
 
 let LOCAL_DIR = path.join(__dirname, 'lyrics'); // your own .lrc files; the app points this at its data folder
 const setLocalDir = (dir) => { LOCAL_DIR = dir; };
@@ -135,19 +136,27 @@ async function lrclibSearch(g) {
   const results = (await getJson(`https://lrclib.net/api/search?${p}`)) || [];
   return results
     .filter((r) => r.syncedLyrics)
-    .map((r) => ({ artist: r.artistName, duration: r.duration, lyrics: () => r.syncedLyrics }));
+    .map((r) => ({ id: r.id, artist: r.artistName, duration: r.duration, lyrics: () => r.syncedLyrics }));
+}
+// any LRCLIB song whose title, artist or album matches the words
+async function lrclibQuery(q) {
+  const results = (await getJson(`https://lrclib.net/api/search?${new URLSearchParams({ q })}`)) || [];
+  return results
+    .filter((r) => r.syncedLyrics)
+    .map((r) => ({ id: r.id, artist: r.artistName, duration: r.duration, lyrics: () => r.syncedLyrics }));
 }
 
 // NetEase Music: lots of Japanese / Vocaloid / Chinese songs
 const NETEASE_HEADERS = { 'User-Agent': 'Mozilla/5.0', Referer: 'https://music.163.com/' };
-async function neteaseSearch(g) {
+async function neteaseSearch(g, anyTitle = false) {
   const q = [g.artist, g.title].filter(Boolean).join(' ');
   const p = new URLSearchParams({ s: q, type: '1', limit: '8' });
   const data = await getJson(`https://music.163.com/api/search/get?${p}`, NETEASE_HEADERS);
   const songs = (data && data.result && data.result.songs) || [];
   return songs
-    .filter((s) => norm(s.name).includes(norm(g.title)) || norm(g.title).includes(norm(s.name)))
+    .filter((s) => anyTitle || norm(s.name).includes(norm(g.title)) || norm(g.title).includes(norm(s.name)))
     .map((s) => ({
+      id: s.id,
       artist: s.artists.map((a) => a.name).join(', '),
       duration: s.duration / 1000,
       lyrics: async () => {
@@ -207,12 +216,65 @@ async function findOnline(song) {
   return null;
 }
 
+// ---------- lyrics typed in Latin letters ----------
+// Some songs only come with romaji, pinyin or romanised Korean. Look for the same song written in its
+// own script: it has to be about as long, and must sound the same once Leizer romanises it.
+
+const NATIVE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}]/u;
+const textOf = (lines) => lines.map((l) => l.text).filter(Boolean).join(' ');
+function nativeShare(lines) {
+  const sung = lines.filter((l) => l.text);
+  return sung.length ? sung.filter((l) => NATIVE.test(l.text)).length / sung.length : 0;
+}
+
+async function findNative(song, latin, log = null) { // log: for tests, gets each candidate's score
+  const duration = Math.round(song.duration || 0);
+  const gs = guesses(song).slice(0, 3);
+  const artist = cleanArtist(song.artist);
+  // the same title (romanised titles are often filed with the right lyrics), and everything by the artist
+  const searches = [
+    ...gs.map((g) => lrclibSearch(g)),
+    ...gs.map((g) => lrclibSearch({ title: g.title })),
+    ...(artist ? [lrclibQuery(artist), neteaseSearch({ title: gs[0].title, artist }, true), neteaseSearch({ title: '', artist }, true)] : []),
+  ];
+  const seen = new Set();
+  const cands = (await Promise.all(searches)).flat()
+    .filter((c) => !duration || !c.duration || Math.abs(c.duration - duration) <= 6)
+    .filter((c) => { const k = `${c.id}|${c.duration}`; return !seen.has(k) && seen.add(k); })
+    .sort((a, b) => Math.abs((a.duration || duration) - duration) - Math.abs((b.duration || duration) - duration))
+    .slice(0, 14);
+  const want = textOf(latin);
+  const texts = new Set();
+  let best = null;
+  for (const c of cands) {
+    const raw = await c.lyrics();
+    const lines = raw && parseLrc(raw);
+    if (!lines || lines.filter((l) => l.text).length < 3 || nativeShare(lines) < 0.5) continue;
+    const t = textOf(lines);
+    if (texts.has(t)) continue; // the same lyrics uploaded twice
+    texts.add(t);
+    const roman = await romanizeSong({ lines }).catch(() => null);
+    const score = roman ? soundsAlike(want, textOf(roman.lines)) : 0;
+    if (log) log({ id: c.id, duration: c.duration, score: +score.toFixed(2) });
+    if (!best || score > best.score) best = { lines, score };
+  }
+  return best && best.score >= NATIVE_MATCH ? best.lines : null;
+}
+const NATIVE_MATCH = 0.5;
+
 async function findLyrics(song) {
   const key = `${song.title}|${song.artist}`;
   if (cache.has(key)) return cache.get(key);
   const local = findLocal(song);
   const usable = (ls) => ls && ls.some((l) => l.text);
-  const result = usable(local) ? { lines: local, source: 'local' } : await findOnline(song);
+  let result = usable(local) ? { lines: local, source: 'local' } : await findOnline(song);
+  // lyrics in romaji, pinyin...: show them in their own script ("Romanised" in the panel shows these again)
+  const kind = result && romanisedKind(result.lines);
+  if (kind) {
+    const native = await findNative(song, result.lines).catch((e) => (console.error('native lyrics', e), null));
+    if (native) result = { lines: native, source: `${result.source}, in its own script`, roman: result.lines };
+    else if (kind === 'ja') result = { lines: romajiToKana(result.lines), source: `${result.source}, romaji in kana`, roman: result.lines };
+  }
   if (result) cache.set(key, result); // don't cache misses: could have been a network hiccup
   return result;
 }
@@ -245,4 +307,4 @@ function splitTitle(raw) {
   return { main, sub: subs.join('  ·  ') };
 }
 
-module.exports = { setLocalDir, findLyrics, guesses, clean, parseLrc, splitTitle };
+module.exports = { setLocalDir, findLyrics, findNative, NATIVE_MATCH, guesses, clean, parseLrc, splitTitle };

@@ -106,7 +106,7 @@ function tap() {
   if (!lyrics || !media) return toast('Nothing to sync yet');
   const song = songNow() - 0.25; // human reaction time
   // only real sung lines (not empty gaps or "♪" markers)
-  const lines = lyrics.lines.filter((l) => l.text && !/^[\s♪♫♬♩🎵🎶.…*~\-–—]+$/u.test(l.text));
+  const lines = (shownLines || lyrics.lines).filter((l) => l.text && !/^[\s♪♫♬♩🎵🎶.…*~\-–—]+$/u.test(l.text));
   if (!lines.length) return toast('These lyrics have no lines to sync to');
   let line;
   if (!sync.anchors.length && song < 90) {
@@ -120,10 +120,7 @@ function tap() {
   Object.assign(sync, fit(sync.anchors));
   saveSync();
   const n = sync.anchors.length;
-  // say the line the way it's shown: romanised, if that's on
-  const roman = settings.script === 'roman' && romanCache.key === currentKey && romanCache.value;
-  const said = roman ? roman.lines[lyrics.lines.indexOf(line)]?.text || line.text : line.text;
-  toast(`Synced to “${said}”` + (n === 1 ? '  ·  tap again later in the song to fix speed too' : `  ·  ${n} taps`));
+  toast(`Synced to “${line.text}”` + (n === 1 ? '  ·  tap again later in the song to fix speed too' : `  ·  ${n} taps`));
 }
 
 function nudge(d) {
@@ -288,7 +285,7 @@ function createPanel() {
     frame: false,
     transparent: true,
     resizable: false,
-    movable: false,
+    movable: true, // drag its grey background to move it (panel.css)
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
@@ -298,6 +295,7 @@ function createPanel() {
   });
   panel.setAlwaysOnTop(true, 'pop-up-menu');
   panel.on('blur', hidePanel);
+  panel.on('moved', panelDragged);
   panel.on('closed', () => { panel = null; });
   panel.webContents.on('did-finish-load', () => panel.webContents.send('panel', panelState()));
   panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
@@ -310,17 +308,41 @@ function hidePanel() {
 // Sit just above the tray icon (or below it, if the taskbar is at the top), kept on screen, and never
 // under the mouse: an icon in the hidden-icons popup sits above the taskbar, and a panel opening under
 // the mouse would light up whichever letter it lands on.
+let placedAt = null; // where placePanel last put it, so its own moves aren't taken for drags
 function placePanel() {
+  const [, h] = panel.getSize();
+  const saved = settings.panelPos;
+  if (saved) { // dragged somewhere: stay there, kept on that screen
+    const { workArea: wa } = screen.getDisplayMatching({ x: saved.x, y: saved.y, width: PANEL_W, height: h });
+    const x = Math.round(Math.min(Math.max(saved.x, wa.x), wa.x + wa.width - PANEL_W));
+    const y = Math.round(Math.min(Math.max(saved.y, wa.y), wa.y + wa.height - h));
+    placedAt = { x, y };
+    return panel.setBounds({ x, y, width: PANEL_W, height: h });
+  }
+  const { x, y } = trayPlace(h);
+  placedAt = { x, y };
+  panel.setBounds({ x, y, width: PANEL_W, height: h });
+}
+function trayPlace(h, avoidMouse = true) {
   const t = tray.getBounds();
   const { workArea: wa } = screen.getDisplayMatching(t);
-  const [, h] = panel.getSize();
   const m = screen.getCursorScreenPoint();
   const x = Math.round(Math.min(Math.max(t.x + t.width / 2 - PANEL_W / 2, wa.x + 4), wa.x + wa.width - PANEL_W - 4));
   const below = t.y > wa.y + wa.height / 2;
   let y = below ? wa.y + wa.height - h - 4 : wa.y + 4;
-  if (m.x >= x && m.x < x + PANEL_W && m.y >= y - 4 && m.y < y + h + 4) y = below ? m.y - h - 12 : m.y + 12;
+  if (avoidMouse && m.x >= x && m.x < x + PANEL_W && m.y >= y - 4 && m.y < y + h + 4) y = below ? m.y - h - 12 : m.y + 12;
   y = Math.round(Math.min(Math.max(y, wa.y), wa.y + wa.height - h));
-  panel.setBounds({ x, y, width: PANEL_W, height: h });
+  return { x, y };
+}
+// remember where it was dragged; dropped back near its spot by the tray icon, it goes back to following the icon
+function panelDragged() {
+  const [x, y] = panel.getPosition();
+  if (placedAt && Math.abs(placedAt.x - x) <= 2 && Math.abs(placedAt.y - y) <= 2) return; // our own move (give or take scaling)
+  const home = trayPlace(panel.getSize()[1], false);
+  if (Math.hypot(x - home.x, y - home.y) < 60) { delete settings.panelPos; placePanel(); }
+  else settings.panelPos = { x, y };
+  placedAt = { x, y };
+  saveSettings();
 }
 function togglePanel() {
   if (!panel) createPanel();
@@ -399,6 +421,7 @@ async function onBridgeLine(line) {
   if (key === currentKey) return;
   currentKey = key;
   lyrics = null;
+  shownLines = null;
   send('lyrics', null); // clear while loading
   sync = (key && syncStore[key]) || { scale: 1, shift: 0, anchors: [] };
   send('sync', { scale: sync.scale, shift: sync.shift });
@@ -412,12 +435,16 @@ async function onBridgeLine(line) {
 }
 
 // Sends the current song's lyrics to the overlay, in Latin letters when that's switched on.
+// Lyrics that only came in romaji, pinyin... are shown in their own script (lyrics.roman keeps the
+// Latin ones): Romanised shows those Latin lyrics again.
 let romanCache = { key: null, value: null };
+let shownLines = null; // what the overlay has: taps sync to these
 async function showLyrics(key) {
   if (!lyrics || key !== currentKey) return;
   const t = splitTitle(media.title);
   let out = { ...lyrics, title: t.main, titleSub: t.sub };
   if (settings.script === 'roman') {
+    if (lyrics.roman) out.lines = lyrics.roman;
     if (romanCache.key !== key) {
       const r = await romanizeSong(out).catch((e) => (console.error('romanise failed', e), null));
       romanCache = { key, value: r };
@@ -425,6 +452,7 @@ async function showLyrics(key) {
     if (key !== currentKey || settings.script !== 'roman') return; // song or setting changed meanwhile
     if (romanCache.value) out = { ...out, ...romanCache.value };
   }
+  shownLines = out.lines;
   send('lyrics', out);
 }
 
