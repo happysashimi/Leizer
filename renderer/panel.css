@@ -17,7 +17,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; user-select: 
 }
 /* the grey background is a handle: drag it to move the panel. Everything you can use stays clickable. */
 #panel { -webkit-app-region: drag; }
-.hit, button, input, output { -webkit-app-region: no-drag; }
+.hit, #discHit, button, input, output, #results { -webkit-app-region: no-drag; }
 #title { position: absolute; left: 27px; top: 31px; width: 469px; }
 
 /* a letter lit in the colour type's colour: the title image as a mask over a coloured block */
@@ -28,7 +28,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; user-select: 
 .glow.on { opacity: 1; }
 
 #disc {
-  position: absolute; left: 81px; top: 115px; width: 358px; height: 358px;
+  position: absolute; left: 81px; top: 115px; width: 358px; height: 358px; pointer-events: none;
   animation: spin 4s linear infinite paused;
   transition: top 0.35s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
@@ -61,45 +61,111 @@ html, body { margin: 0; background: transparent; overflow: hidden; user-select: 
 }
 #tag.on { opacity: 1; }
 
-/* the drawer: the record drops away and the setting takes its place */
-#drawer {
-  position: absolute; left: 0; right: 0; top: 200px; height: 92px; padding: 8px 27px 10px;
-  background: #4f4c42; transform: translateY(100%); transition: transform 0.35s cubic-bezier(0.3, 0.7, 0.2, 1);
+/* the lyrics search is taller, for its list of results */
+.tall #panel { height: 400px; }
+
+/* the record searches for lyrics: it lifts when the mouse is on it */
+#discHit { position: absolute; left: 140px; top: 200px; width: 240px; height: 92px; cursor: pointer; }
+.disc-hover #disc { top: 104px; }
+
+/* ---------- screens ----------
+   Each setting has a whole screen, slid in over the cover: a header (back, name, letter) and big controls. */
+.screen {
+  position: absolute; inset: 0; padding: 0 27px 18px; background: #4f4c42;
+  display: flex; flex-direction: column; gap: 8px;
+  transform: translateX(100%); visibility: hidden;
+  transition: transform 0.22s cubic-bezier(0.3, 0.7, 0.2, 1), visibility 0s 0.22s;
 }
-.open #drawer { transform: none; }
-.tall #panel { height: 372px; }
-.tall #drawer { height: 172px; }
-.open #disc { top: 300px; }
-.view { display: none; height: 100%; }
-.view.on { display: block; }
+.screen.on { transform: none; visibility: visible; transition: transform 0.22s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.screen.left { transform: translateX(-30%); } /* the screen you came from slides a little the other way */
+.screen header {
+  display: flex; align-items: center; gap: 12px; height: 64px; flex: none;
+  border-bottom: 6px solid #111; margin: 0 -27px 4px; padding: 0 27px;
+}
+.screen header .back { width: 44px; height: 44px; font-size: 22px; padding: 0; flex: none; }
+.screen header h2 {
+  flex: 1; margin: 0; font: 400 36px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.screen header .crumb { font-size: 13px; letter-spacing: 0.08em; opacity: 0.7; margin-right: 6px; vertical-align: 6px; }
+.screen header .letter {
+  width: 44px; height: 44px; flex: none; display: grid; place-items: center;
+  background: var(--fill); color: #111; font: 400 30px/1 "Leizer Anton", Impact, sans-serif;
+}
+.gay .screen header .letter { background: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2f8bff, #9b4dff); }
 
 button {
   font: inherit; color: #fff; background: #111; border: 0; border-radius: 0; cursor: pointer;
-  padding: 0 6px; height: 32px; letter-spacing: 0.05em; font-size: 14px;
+  padding: 0 10px; height: 40px; letter-spacing: 0.05em; font-size: 15px; text-transform: uppercase;
 }
-button:hover { background: #000; outline: 2px solid #fff; outline-offset: -2px; }
+button:hover { background: #000; outline: 3px solid #fff; outline-offset: -3px; }
 button.on { background: #fff; color: #111; }
+button:disabled { opacity: 0.4; cursor: default; outline: none; }
 
-#modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-#modes button { font-size: 13px; }
-#modes button.on { background: var(--fill); color: #111; }
+.line { display: flex; gap: 8px; align-items: center; }
+.line > button { flex: 1; }
+.note { margin: 0; font-size: 13px; letter-spacing: 0.06em; opacity: 0.75; }
 
-.line { display: flex; gap: 6px; align-items: center; }
-.line button { flex: 1; }
-#synced { margin: 9px 0 0; font-size: 13px; letter-spacing: 0.05em; opacity: 0.75; }
+.grid { display: grid; gap: 8px; }
+.grid.two { grid-template-columns: 1fr 1fr; }
+.grid.three { grid-template-columns: repeat(3, 1fr); }
+.grid button { height: 44px; }
 
-input[type=range] { -webkit-appearance: none; flex: 1; height: 22px; background: transparent; margin: 0; cursor: pointer; }
-input[type=range]::-webkit-slider-runnable-track { height: 6px; background: #111; }
-input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 22px; margin-top: -8px; background: #fff; border: 2px solid #111; }
-#sizeOut { width: 46px; text-align: right; font-size: 18px; }
-#sample { height: 44px; margin-top: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center; white-space: nowrap; background: #111; }
-#sample span {
-  font-family: "Sitka Display", "Palatino Linotype", "Yu Mincho", "Noto Serif JP", serif;
-  font-weight: 600; font-stretch: normal; letter-spacing: 0.06em; text-transform: none; font-size: 26px; color: #efe9df;
+/* a list of big rows: name on the left, its value, an arrow */
+.menu { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; align-items: center; gap: 12px; height: 54px; text-align: left; padding: 0 16px; }
+.row .k { font: 400 24px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.02em; }
+.row .v { flex: 1; text-align: right; font-size: 15px; text-transform: none; letter-spacing: 0.02em; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .go { font-size: 22px; }
+.row.on .v { opacity: 1; }
+.card { height: 64px; }
+
+/* Text size */
+input[type=range] { -webkit-appearance: none; flex: 1; height: 26px; background: transparent; margin: 0; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 8px; background: #111; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 28px; margin-top: -10px; background: #fff; border: 3px solid #111; }
+#sizeOut { width: 70px; text-align: right; font: 400 30px/1 "Leizer Anton", Impact, sans-serif; }
+.sample {
+  flex: 1; min-height: 52px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  white-space: nowrap; background: #111;
 }
-#fonts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 6px; }
-#fonts button { text-transform: none; font-stretch: normal; font-size: 15px; letter-spacing: 0.02em; padding-left: 0; padding-right: 0; }
+.sample span {
+  font-family: "Sitka Display", "Palatino Linotype", "Yu Mincho", "Noto Serif JP", serif;
+  font-weight: 600; letter-spacing: 0.06em; text-transform: none; font-size: 26px; color: #efe9df;
+}
+.sample span.f-brutal { text-transform: uppercase; letter-spacing: 0.01em; }
+
+/* Font: each button in its own font */
+#fonts button { height: 56px; text-transform: none; font-size: 20px; letter-spacing: 0.02em; }
 #fonts button.f-brutal { text-transform: uppercase; }
-#sample span.f-brutal { text-transform: uppercase; letter-spacing: 0.01em; }
-#script { margin-top: 6px; }
-#script .lbl { flex: 1.3; font-size: 13px; letter-spacing: 0.05em; opacity: 0.75; }
+
+/* Sync */
+.big { height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: var(--fill); color: #111; }
+.gay .big { background: #fff; }
+.big span { font: 400 40px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.03em; }
+.big small { font-size: 12px; letter-spacing: 0.08em; }
+.big:hover { background: var(--fill); outline-color: #111; }
+
+/* Lyrics search */
+#searchForm input {
+  flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 3px solid #111; border-radius: 0; outline: 0;
+  background: #ece6d6; color: #111; font: 600 16px "Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic", sans-serif;
+}
+#searchForm input:focus { border-color: #fff; }
+#searchForm button { flex: none; height: 44px; width: 104px; background: var(--fill); color: #111; }
+.gay #searchForm button { background: #fff; }
+.now .note { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: none; }
+.now button { flex: none; height: 28px; font-size: 12px; }
+#results { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+#results::-webkit-scrollbar { width: 8px; }
+#results::-webkit-scrollbar-thumb { background: #111; }
+#results .hit-row {
+  flex: none; display: flex; align-items: center; gap: 10px; height: 44px; text-align: left; text-transform: none; padding: 0 12px;
+  font-family: "Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic", sans-serif; font-weight: 600; letter-spacing: 0;
+}
+#results .hit-row .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+#results .hit-row .t i { font-style: normal; opacity: 0.65; font-weight: 400; }
+#results .hit-row .m { flex: none; font: 700 11px/1 "Bahnschrift", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.8; }
+#results .hit-row .m b { display: inline-block; padding: 3px 5px; margin-left: 4px; background: #4f4c42; color: #fff; }
+#results .hit-row.on .m b { background: #111; }
+#results .msg { margin: 12px 0 0; text-align: center; font-size: 14px; letter-spacing: 0.06em; opacity: 0.8; }

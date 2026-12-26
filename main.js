@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { findLyrics, splitTitle, setLocalDir } = require('./lyrics');
+const { findLyrics, splitTitle, setLocalDir, searchLyrics, lyricsById, setPicks, pickFor, forget } = require('./lyrics');
 const { detectSource } = require('./source');
 const { palette, schemeFor, MODES } = require('./renderer/color');
 const { FONTS } = require('./renderer/fonts');
@@ -69,6 +69,17 @@ let currentKey = null;
 const SYNC_FILE = () => path.join(app.getPath('userData'), 'sync.json');
 let syncStore = {};
 let sync = { scale: 1, shift: 0, anchors: [] };
+
+// lyrics picked from the record's search, per song
+const PICKS_FILE = () => path.join(app.getPath('userData'), 'picks.json');
+let picks = {};
+function loadPicks() {
+  try { picks = JSON.parse(fs.readFileSync(PICKS_FILE(), 'utf8')) || {}; } catch { picks = {}; }
+  setPicks(picks);
+}
+function savePicks() {
+  try { fs.writeFileSync(PICKS_FILE(), JSON.stringify(picks, null, 1)); } catch {}
+}
 
 function loadSyncStore() {
   try { syncStore = JSON.parse(fs.readFileSync(SYNC_FILE(), 'utf8')); } catch { syncStore = {}; }
@@ -274,6 +285,9 @@ function panelState() {
     locked: !!zone,
     playing: !!media?.playing,
     label: panelLabel,
+    song: media && media.title ? { title: splitTitle(media.title).main, artist: media.artist || '' } : null,
+    picked: !!(media && media.title && pickFor(media)),
+    found: lyrics ? lyrics.source : null,
     startup: app.isPackaged && app.getLoginItemSettings().openAtLogin,
     canStartup: app.isPackaged, // only the installed app can register itself
   };
@@ -374,10 +388,44 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'lockin': hidePanel(); lockIn(); break;
     case 'folder': hidePanel(); fs.mkdirSync(LYRICS_DIR(), { recursive: true }); shell.openPath(LYRICS_DIR()); break;
     case 'startup': if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: !!arg }); updateTray(); } break;
+    case 'search': searchFromPanel(arg); break;
+    case 'pick': if (/^(lrclib|netease):\d+$/.test(arg)) usePick(arg); break;
+    case 'unpick': usePick(null); break;
     case 'close': hidePanel(); break;
     case 'quit': app.quit(); break;
   }
 });
+
+// the record's search: results go back to the panel
+let searchSeq = 0;
+async function searchFromPanel(q) {
+  const seq = ++searchSeq;
+  const items = await searchLyrics(String(q || '').slice(0, 200), media?.duration || 0).catch(() => null);
+  if (seq !== searchSeq || !panel || panel.isDestroyed()) return; // a newer search took over
+  panel.webContents.send('results', { items, current: media && media.title ? pickFor(media) : null });
+}
+// use the lyrics picked from the search for this song from now on (null: go back to finding them automatically)
+async function usePick(id) {
+  if (!media || !media.title) return toast('Play a song first');
+  const key = currentKey, song = media;
+  if (id) {
+    const found = await lyricsById(id).catch(() => null);
+    if (!found) return toast('Couldn’t load those lyrics');
+    picks[key] = id;
+  } else delete picks[key];
+  savePicks();
+  setPicks(picks);
+  forget(song);
+  const found = await findLyrics(song).catch(() => null);
+  if (key !== currentKey) return; // the song changed meanwhile
+  lyrics = found;
+  romanCache = { key: null, value: null };
+  shownLines = null;
+  send('lyrics', null);
+  updateTray(found ? `${song.title} (${found.source})` : `${song.title} (no lyrics found)`);
+  if (found) showLyrics(key);
+  toast(id ? 'Using the lyrics you picked' : 'Finding lyrics by itself again');
+}
 
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
@@ -539,6 +587,7 @@ app.whenReady().then(() => {
   setLocalDir(LYRICS_DIR());
   loadSyncStore();
   loadSettings();
+  loadPicks();
   if (!askTerms()) return app.quit();
   createWindow();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);

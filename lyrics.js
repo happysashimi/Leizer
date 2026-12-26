@@ -262,9 +262,67 @@ async function findNative(song, latin, log = null) { // log: for tests, gets eac
 }
 const NATIVE_MATCH = 0.5;
 
+// ---------- searching by hand (the record in the tray panel) ----------
+// Lyrics picked from a search are remembered per song, and win over everything else.
+
+let picks = {}; // "title|artist" -> "lrclib:123" or "netease:456"
+const setPicks = (p) => { picks = p || {}; };
+const pickFor = (song) => picks[`${song.title}|${song.artist}`] || null;
+
+function scriptOf(text) {
+  if (!text) return null;
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return 'Japanese';
+  if (/\p{Script=Hangul}/u.test(text)) return 'Korean';
+  if (/\p{Script=Han}/u.test(text)) return 'Chinese';
+  if (/\p{Script=Cyrillic}/u.test(text)) return 'Cyrillic';
+  return romanisedKind(parseLrc(text)) ? 'Romanised' : 'Latin';
+}
+
+// LRCLIB and NetEase together, the ones closest to the song's length first
+async function searchLyrics(query, duration = 0) {
+  const q = (query || '').trim();
+  if (!q) return [];
+  const [lr, ne] = await Promise.all([
+    getJson(`https://lrclib.net/api/search?${new URLSearchParams({ q })}`),
+    getJson(`https://music.163.com/api/search/get?${new URLSearchParams({ s: q, type: '1', limit: '10' })}`, NETEASE_HEADERS),
+  ]);
+  const items = [
+    ...(lr || []).filter((r) => r.syncedLyrics).map((r) => ({
+      id: `lrclib:${r.id}`, title: r.trackName, artist: r.artistName, duration: Math.round(r.duration || 0), script: scriptOf(r.syncedLyrics), from: 'LRCLIB',
+    })),
+    ...(((ne && ne.result && ne.result.songs) || []).map((s) => ({
+      id: `netease:${s.id}`, title: s.name, artist: s.artists.map((a) => a.name).join(', '), duration: Math.round(s.duration / 1000), script: null, from: 'NetEase',
+    }))),
+  ];
+  // the same lyrics are often uploaded many times: keep one per title, artist and length
+  const seen = new Set();
+  const unique = items.filter((i) => { const k = `${norm(i.title)}|${norm(i.artist)}|${i.duration}|${i.script}`; return !seen.has(k) && seen.add(k); });
+  if (duration) unique.sort((a, b) => Math.abs(a.duration - duration) - Math.abs(b.duration - duration));
+  return unique.slice(0, 30);
+}
+
+async function lyricsById(id) {
+  const [where, num] = String(id).split(':');
+  if (!/^\d+$/.test(num || '')) return null;
+  let text = null;
+  if (where === 'lrclib') {
+    const r = await getJson(`https://lrclib.net/api/get/${num}`);
+    text = r && r.syncedLyrics;
+  } else if (where === 'netease') {
+    const d = await getJson(`https://music.163.com/api/song/lyric?id=${num}&lv=1`, NETEASE_HEADERS);
+    text = d && d.lrc && d.lrc.lyric;
+  }
+  const lines = text && /\[\d+:\d+/.test(text) ? parseLrc(text) : null;
+  return lines && lines.some((l) => l.text) ? { lines, source: `${where === 'lrclib' ? 'LRCLIB' : 'NetEase'}, picked by you` } : null;
+}
+
+const forget = (song) => cache.delete(`${song.title}|${song.artist}`);
+
 async function findLyrics(song) {
   const key = `${song.title}|${song.artist}`;
   if (cache.has(key)) return cache.get(key);
+  const picked = pickFor(song) && (await lyricsById(pickFor(song)));
+  if (picked) { cache.set(key, picked); return picked; }
   const local = findLocal(song);
   const usable = (ls) => ls && ls.some((l) => l.text);
   let result = usable(local) ? { lines: local, source: 'local' } : await findOnline(song);
@@ -307,4 +365,4 @@ function splitTitle(raw) {
   return { main, sub: subs.join('  ·  ') };
 }
 
-module.exports = { setLocalDir, findLyrics, findNative, NATIVE_MATCH, guesses, clean, parseLrc, splitTitle };
+module.exports = { setLocalDir, findLyrics, searchLyrics, lyricsById, setPicks, pickFor, forget, findNative, NATIVE_MATCH, guesses, clean, parseLrc, splitTitle };

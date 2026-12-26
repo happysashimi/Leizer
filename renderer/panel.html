@@ -7,36 +7,67 @@
 </head>
 <body>
   <div id="panel">
+    <!-- the cover: each letter of LEIZER is a setting, the record searches for lyrics -->
     <img id="title" src="title.png" alt="LEIZER 0.0.6 · ELIZAH · AUDIO VISUALISER" draggable="false">
     <div id="rainbow"></div>
     <div id="glows"></div>
     <div id="disc"><img src="vinyl.png" alt="" draggable="false"><div id="label"></div></div>
-
-    <div id="drawer">
-      <div class="view" data-view="colours"><div id="modes"></div></div>
-      <div class="view" data-view="size">
-        <div class="line"><input id="size" type="range" min="50" max="200" step="5" value="100"><output id="sizeOut">100%</output></div>
-        <div id="sample"><span>Sing it back</span></div>
-        <div id="fonts"></div>
-        <div class="line" id="script">
-          <span class="lbl">Other languages</span>
-          <button data-script="original">As written</button>
-          <button data-script="roman">Romanised</button>
-        </div>
-      </div>
-      <div class="view" data-view="sync">
-        <div class="line">
-          <button data-act="tap">Sync</button>
-          <button data-act="earlier">◀ Earlier</button>
-          <button data-act="later">Later ▶</button>
-          <button data-act="reset">Reset</button>
-        </div>
-        <p id="synced">Not synced</p>
-      </div>
-    </div>
-
     <div id="hits"></div>
+    <div id="discHit" title="Search lyrics"></div>
     <div id="tag"></div>
+
+    <!-- one screen per setting; each slides in over the cover -->
+    <section class="screen" data-screen="colours" data-letter="E" data-name="Colours">
+      <div id="modes" class="grid two"></div>
+    </section>
+
+    <section class="screen" data-screen="text" data-letter="I" data-name="Text">
+      <div class="menu">
+        <button class="row" data-go="size"><span class="k">Size</span><span class="v" id="vSize">100%</span><span class="go">→</span></button>
+        <button class="row" data-go="font"><span class="k">Font</span><span class="v" id="vFont">Serif</span><span class="go">→</span></button>
+        <button class="row" data-go="lang"><span class="k">Languages</span><span class="v" id="vLang">As written</span><span class="go">→</span></button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="size" data-letter="I" data-name="Size" data-back="text">
+      <div class="line"><input id="size" type="range" min="50" max="200" step="5" value="100"><output id="sizeOut">100%</output></div>
+      <div class="sample" id="sizeSample"><span>Sing it back</span></div>
+    </section>
+
+    <section class="screen" data-screen="font" data-letter="I" data-name="Font" data-back="text">
+      <div id="fonts" class="grid three"></div>
+      <div class="sample" id="fontSample"><span>Sing it back</span></div>
+    </section>
+
+    <section class="screen" data-screen="lang" data-letter="I" data-name="Languages" data-back="text">
+      <p class="note">Japanese, Chinese, Korean and Russian songs</p>
+      <div class="menu">
+        <button class="row card" data-script="original"><span class="k">As written</span><span class="v" lang="ja">夜に駆ける</span></button>
+        <button class="row card" data-script="roman"><span class="k">Romanised</span><span class="v">Yoru ni kakeru</span></button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="sync" data-letter="Z" data-name="Sync">
+      <button id="tapBtn" class="big" data-act="tap"><span>Sync</span><small>press when you hear a line start</small></button>
+      <div class="line">
+        <button data-act="earlier">◀ Earlier</button>
+        <button data-act="later">Later ▶</button>
+        <button data-act="reset">Reset</button>
+      </div>
+      <p class="note" id="synced">Not synced</p>
+    </section>
+
+    <section class="screen" data-screen="search" data-letter="◉" data-name="Lyrics">
+      <form class="line" id="searchForm">
+        <input id="q" type="search" placeholder="Song name, artist" autocomplete="off" spellcheck="false">
+        <button id="searchBtn" type="submit">Search</button>
+      </form>
+      <div class="line now">
+        <p class="note" id="nowFound">Play a song, then search for its lyrics</p>
+        <button id="unpick" data-act="unpick">Automatic</button>
+      </div>
+      <div id="results"></div>
+    </section>
   </div>
   <script src="fonts.js"></script>
   <script src="panel.js"></script>
