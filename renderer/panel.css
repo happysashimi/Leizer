@@ -20,7 +20,7 @@ html, body { margin: 0; background: transparent; overflow: hidden; user-select: 
 /* a letter lit in the colour type's colour: the title image as a mask over a coloured block */
 .glow {
   position: absolute; background: var(--fill); opacity: 0; transition: opacity 0.12s;
-  -webkit-mask: url(title-mask.png) no-repeat; /* white parts only, so ELIZAH and 0.0.5 stay dark */ -webkit-mask-size: 469px auto;
+  -webkit-mask: url(title-mask.png) no-repeat; /* white parts only, so ELIZAH and 0.0.6 stay dark */ -webkit-mask-size: 469px auto;
 }
 .glow.on { opacity: 1; }
 
