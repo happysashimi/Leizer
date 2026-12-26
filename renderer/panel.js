@@ -79,12 +79,14 @@ function showText(s) {
   const span = $('sample').firstElementChild;
   span.style.fontFamily = f.stack;
   span.style.fontWeight = f.weight;
+  span.className = `f-${f.id}`;
   span.textContent = s.script === 'roman' ? 'Sing it back · Yoru ni kakeru' : 'Sing it back · 夜に駆ける';
   $('fonts').replaceChildren(...FONTS.map((x) => {
     const b = document.createElement('button');
     b.textContent = x.name;
     b.style.fontFamily = x.stack; // each button in its own font
     b.style.fontWeight = x.weight;
+    b.classList.add(`f-${x.id}`);
     b.classList.toggle('on', x.id === s.font);
     b.addEventListener('click', () => act('font', x.id));
     return b;

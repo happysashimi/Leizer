@@ -1,3 +1,9 @@
+@font-face { /* the Brutal lyric font, SIL Open Font License (fonts/Anton-OFL.txt) */
+  font-family: "Leizer Anton";
+  src: url("fonts/Anton-Regular.ttf") format("truetype");
+  font-weight: 100 900; /* one weight; covers bold so it is never faked */
+  font-display: block;
+}
 html, body {
   margin: 0;
   width: 100%;
@@ -200,3 +206,12 @@ html.gay .box.ink-dark .ch, html.gay .box .ink-dark .ch { color: hsl(calc(var(--
 html.gay .box .ch.hl { text-shadow: 0 1px 1px rgba(0,0,0,.95), 0 0 12px hsl(calc(var(--hue) + var(--i, 0) * 14) 95% 55%); }
 html.gay #caption { border-left-color: hsl(var(--hue) 95% 60%); transition: opacity 600ms ease; }
 html.gay .box { --accent: #ffffff; } /* loading flash: white, between the rainbow */
+
+/* Brutal font: capitals, packed tight, a hard block shadow instead of the soft glow */
+html.font-brutal .box, html.font-brutal .end-title, html.font-brutal .end-sub { text-transform: uppercase; }
+html.font-brutal .box { letter-spacing: 0.01em; line-height: 1.05; text-shadow: 0.08em 0.08em 0 #000, 0 0 1px #000; }
+html.font-brutal .box.ink-dark, html.font-brutal .word.ink-dark, html.font-brutal .endcard.ink-dark .box { text-shadow: 0.08em 0.08em 0 #fff, 0 0 1px #fff; }
+html.font-brutal .ch.hl { letter-spacing: 0.02em; text-shadow: 0.08em 0.08em 0 #000; }
+html.font-brutal .ink-dark .ch.hl { text-shadow: 0.08em 0.08em 0 #fff; }
+html.font-brutal .cluster.centered .box, html.font-brutal .cluster.title .box { letter-spacing: 0.04em; }
+html.font-brutal.gay .box .ch.hl { text-shadow: 0.08em 0.08em 0 #000; }
