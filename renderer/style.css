@@ -25,8 +25,8 @@ html, body {
 .box {
   position: absolute;
   white-space: nowrap; /* never wrap: long lines just run off the edge */
-  font-family: "Sitka Display", "Palatino Linotype", "Yu Mincho", "Noto Serif JP", serif;
-  font-weight: 600;
+  font-family: var(--lyric-font, "Sitka Display", "Palatino Linotype", "Yu Mincho", "Noto Serif JP", serif);
+  font-weight: var(--lyric-weight, 600); /* the font picked in the tray panel */
   font-size: 1em;
   letter-spacing: 0.06em;
   line-height: 1.2;

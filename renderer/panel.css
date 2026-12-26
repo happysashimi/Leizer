@@ -58,6 +58,8 @@ html, body { margin: 0; background: transparent; overflow: hidden; user-select: 
   background: #4f4c42; transform: translateY(100%); transition: transform 0.35s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 .open #drawer { transform: none; }
+.tall #panel { height: 372px; }
+.tall #drawer { height: 172px; }
 .open #disc { top: 300px; }
 .view { display: none; height: 100%; }
 .view.on { display: block; }
@@ -81,8 +83,12 @@ input[type=range] { -webkit-appearance: none; flex: 1; height: 22px; background:
 input[type=range]::-webkit-slider-runnable-track { height: 6px; background: #111; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 22px; margin-top: -8px; background: #fff; border: 2px solid #111; }
 #sizeOut { width: 46px; text-align: right; font-size: 18px; }
-#sample { height: 50px; margin-top: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center; white-space: nowrap; background: #111; }
+#sample { height: 44px; margin-top: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center; white-space: nowrap; background: #111; }
 #sample span {
   font-family: "Sitka Display", "Palatino Linotype", "Yu Mincho", "Noto Serif JP", serif;
-  font-weight: 600; font-stretch: normal; letter-spacing: 0.06em; text-transform: none; font-size: 29px; color: #efe9df;
+  font-weight: 600; font-stretch: normal; letter-spacing: 0.06em; text-transform: none; font-size: 26px; color: #efe9df;
 }
+#fonts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
+#fonts button { text-transform: none; font-stretch: normal; font-size: 15px; letter-spacing: 0.02em; }
+#script { margin-top: 6px; }
+#script .lbl { flex: 1.3; font-size: 13px; letter-spacing: 0.05em; opacity: 0.75; }

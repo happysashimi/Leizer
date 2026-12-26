@@ -8,14 +8,18 @@ const readline = require('readline');
 const { findLyrics, splitTitle, setLocalDir } = require('./lyrics');
 const { detectSource } = require('./source');
 const { palette, schemeFor, MODES } = require('./renderer/color');
+const { FONTS } = require('./renderer/fonts');
+const { romanizeSong } = require('./romanize');
 
 // ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { colorMode: 'legacy', textScale: 1 };
+let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original' };
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
   if (!MODES.some((m) => m.id === settings.colorMode)) settings.colorMode = 'legacy';
   settings.textScale = clampScale(settings.textScale);
+  if (!FONTS.some((x) => x.id === settings.font)) settings.font = 'serif';
+  if (!['original', 'roman'].includes(settings.script)) settings.script = 'original';
 }
 function saveSettings() {
   try { fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1)); } catch {}
@@ -32,6 +36,21 @@ function setColorMode(id, announce = true) {
   send('colormode', id);
   if (announce) toast(`Colours: ${MODES.find((m) => m.id === id).label}`);
   updateTray();
+}
+function setFont(id) {
+  settings.font = id;
+  saveSettings();
+  send('font', id);
+  toast(`Font: ${FONTS.find((x) => x.id === id).name}`);
+  updateTray();
+}
+// Lyrics in other scripts: as written, or in Latin letters. Takes effect on the song that's playing now.
+function setScript(v) {
+  settings.script = v;
+  saveSettings();
+  toast(v === 'roman' ? 'Lyrics in Latin letters (romaji, pinyin…)' : 'Lyrics as written');
+  updateTray();
+  if (lyrics) showLyrics(currentKey);
 }
 function cycleColorMode() {
   const i = MODES.findIndex((m) => m.id === settings.colorMode);
@@ -101,7 +120,10 @@ function tap() {
   Object.assign(sync, fit(sync.anchors));
   saveSync();
   const n = sync.anchors.length;
-  toast(`Synced to “${line.text}”` + (n === 1 ? '  ·  tap again later in the song to fix speed too' : `  ·  ${n} taps`));
+  // say the line the way it's shown: romanised, if that's on
+  const roman = settings.script === 'roman' && romanCache.key === currentKey && romanCache.value;
+  const said = roman ? roman.lines[lyrics.lines.indexOf(line)]?.text || line.text : line.text;
+  toast(`Synced to “${said}”` + (n === 1 ? '  ·  tap again later in the song to fix speed too' : `  ·  ${n} taps`));
 }
 
 function nudge(d) {
@@ -247,6 +269,8 @@ function panelState() {
     status: tray?._status || 'Waiting for music…',
     visible,
     textScale: settings.textScale,
+    font: settings.font,
+    script: settings.script,
     colorMode: settings.colorMode,
     modes: MODES,
     synced: sync.anchors.length ? `Synced (${sync.anchors.length} tap${sync.anchors.length > 1 ? 's' : ''})` : 'Not synced',
@@ -319,6 +343,8 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'textscale': setTextScale(arg, false); break;
     case 'textscale-save': setTextScale(arg, true); toast(`Text size: ${Math.round(settings.textScale * 100)}%`); break;
     case 'colormode': if (MODES.some((m) => m.id === arg)) setColorMode(arg); break;
+    case 'font': if (FONTS.some((x) => x.id === arg)) setFont(arg); break;
+    case 'script': if (arg === 'original' || arg === 'roman') setScript(arg); break;
     case 'tap': tap(); break;
     case 'earlier': nudge(-0.5); break;
     case 'later': nudge(0.5); break;
@@ -381,9 +407,25 @@ async function onBridgeLine(line) {
   const found = await findLyrics(s).catch((e) => (console.error(e), null));
   if (key !== currentKey) return; // song changed while we were searching
   lyrics = found;
-  const t = splitTitle(s.title);
-  send('lyrics', found && { ...found, title: t.main, titleSub: t.sub });
   updateTray(found ? `${s.title} (${found.source})` : `${s.title} (no lyrics found)`);
+  if (found) showLyrics(key);
+}
+
+// Sends the current song's lyrics to the overlay, in Latin letters when that's switched on.
+let romanCache = { key: null, value: null };
+async function showLyrics(key) {
+  if (!lyrics || key !== currentKey) return;
+  const t = splitTitle(media.title);
+  let out = { ...lyrics, title: t.main, titleSub: t.sub };
+  if (settings.script === 'roman') {
+    if (romanCache.key !== key) {
+      const r = await romanizeSong(out).catch((e) => (console.error('romanise failed', e), null));
+      romanCache = { key, value: r };
+    }
+    if (key !== currentKey || settings.script !== 'roman') return; // song or setting changed meanwhile
+    if (romanCache.value) out = { ...out, ...romanCache.value };
+  }
+  send('lyrics', out);
 }
 
 function updateTray(status = tray?._status || 'Waiting for music…') {
@@ -472,7 +514,7 @@ app.whenReady().then(() => {
   if (!askTerms()) return app.quit();
   createWindow();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);
-  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); send('textscale', settings.textScale); });
+  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); send('textscale', settings.textScale); send('font', settings.font); });
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
   tray.on('click', togglePanel);
   tray.on('right-click', toggle); // right click hides the lyrics; again brings them back

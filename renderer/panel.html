@@ -17,6 +17,12 @@
       <div class="view" data-view="size">
         <div class="line"><input id="size" type="range" min="50" max="200" step="5" value="100"><output id="sizeOut">100%</output></div>
         <div id="sample"><span>Sing it back</span></div>
+        <div id="fonts"></div>
+        <div class="line" id="script">
+          <span class="lbl">Other languages</span>
+          <button data-script="original">As written</button>
+          <button data-script="roman">Romanised</button>
+        </div>
       </div>
       <div class="view" data-view="sync">
         <div class="line">
@@ -32,6 +38,7 @@
     <div id="hits"></div>
     <div id="tag"></div>
   </div>
+  <script src="fonts.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

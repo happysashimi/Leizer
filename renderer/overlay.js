@@ -40,6 +40,11 @@ window.bridge.on('lyrics', (l) => {
 });
 window.bridge.on('sync', (v) => { sync = v; });
 window.bridge.on('textscale', (v) => { textScale = v; });
+window.bridge.on('font', (id) => { // from the next line on
+  const f = window.LyricFonts.FONTS.find((x) => x.id === id) || window.LyricFonts.FONTS[0];
+  document.documentElement.style.setProperty('--lyric-font', f.stack);
+  document.documentElement.style.setProperty('--lyric-weight', f.weight);
+});
 window.bridge.on('zone', (z) => { zone = z; placeCaption(); });
 window.bridge.on('toast', (t) => showCaption(t));
 window.bridge.on('backdrop', (b) => { backdrop = b; updateScheme(); });
