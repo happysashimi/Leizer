@@ -39,43 +39,47 @@ function hoverable(el, what) {
   el.addEventListener('mouseleave', () => { if (hover === what) hover = null; paint(); });
 }
 
-// ---------- screens ----------
+// ---------- menus ----------
+// Each menu is a card that pops up above the cover like a small window of its own; a menu inside it
+// (Text > Font) cascades on top. ✕ or Esc closes the top card; clicking the cover closes them all.
 const SCREENS = {};
 for (const el of document.querySelectorAll('.screen')) {
   const name = el.dataset.screen;
   const back = el.dataset.back || null;
+  const card = document.createElement('div');
+  card.className = 'card';
   const header = document.createElement('header');
-  header.innerHTML = '<button class="back" title="Back (Esc)">←</button><h2></h2><div class="letter"></div>';
-  const h2 = header.querySelector('h2');
-  if (back) {
-    const crumb = document.createElement('span');
-    crumb.className = 'crumb';
-    crumb.textContent = `${SCREEN_NAME(back)} /`;
-    h2.appendChild(crumb);
-  }
-  h2.appendChild(document.createTextNode(el.dataset.name));
-  header.querySelector('.letter').textContent = el.dataset.letter;
-  header.querySelector('.back').addEventListener('click', () => go(back));
-  el.prepend(header);
-  SCREENS[name] = { el, back, tall: name === 'search' };
+  header.innerHTML = '<h2></h2><button class="x" title="Close (Esc)">✕</button>';
+  header.querySelector('h2').textContent = el.dataset.name;
+  header.querySelector('.x').addEventListener('click', () => go(back));
+  card.append(header, ...el.childNodes);
+  el.append(card);
+  if (back) el.classList.add('l2');
+  SCREENS[name] = { el, back };
 }
-function SCREEN_NAME(name) { return document.querySelector(`.screen[data-screen="${name}"]`).dataset.name; }
 
-const H = 292, H_TALL = 400;
+const H = 292, H_MENU = 480, H_SEARCH = 600; // window heights: just the cover, a menu above it, the search
 function go(name) {
-  const from = screen;
   screen = name || null;
   hover = null;
-  for (const [n, s] of Object.entries(SCREENS)) {
-    s.el.classList.toggle('on', n === screen);
-    s.el.classList.toggle('left', n === from && !!screen && SCREENS[screen].back === n); // going deeper
-  }
-  const tall = !!(screen && SCREENS[screen].tall);
-  document.body.classList.toggle('tall', tall);
-  act('height', tall ? H_TALL : H);
+  const chain = new Set();
+  for (let n = screen; n; n = SCREENS[n].back) chain.add(n); // this card and the ones under it
+  for (const [n, s] of Object.entries(SCREENS)) s.el.classList.toggle('on', chain.has(n));
+  document.body.classList.toggle('menu-open', !!screen);
+  act('height', !screen ? H : screen === 'search' ? H_SEARCH : H_MENU);
   if (screen === 'search') openSearch();
   paint();
 }
+$('scrim').addEventListener('click', () => go(null));
+
+// the empty space around the cards lets the mouse through to the desktop (a click there closes the panel)
+let through = false;
+document.addEventListener('mousemove', (e) => {
+  const solid = !!e.target.closest('#panel, .screen.on');
+  if (solid === !through) return;
+  through = !solid;
+  act('passthrough', through);
+});
 
 // lit letters: the one under the mouse and the ones that are switched on
 function paint() {
@@ -213,8 +217,8 @@ window.bridge.on('panel', (s) => {
   b.toggle('playing', s.playing);
   b.toggle('legacy', s.label === 'legacy');
   b.toggle('gay', s.label === 'gay');
-  if (s.label !== 'legacy' && s.label !== 'gay') $('panel').style.setProperty('--fill', s.label);
-  else $('panel').style.removeProperty('--fill');
+  if (s.label !== 'legacy' && s.label !== 'gay') document.body.style.setProperty('--fill', s.label);
+  else document.body.style.removeProperty('--fill');
   if (document.activeElement !== size) { size.value = Math.round(s.textScale * 100); showSize(); }
   showText(s);
   $('modes').replaceChildren(...s.modes.map((m) => {

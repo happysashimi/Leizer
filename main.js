@@ -317,6 +317,8 @@ function createPanel() {
 function hidePanel() {
   if (!panel || !panel.isVisible()) return;
   panel.hide();
+  panel.setIgnoreMouseEvents(false);
+  panel.setSize(PANEL_W, PANEL_H); // menus closed: back to just the cover
   panelHidAt = Date.now();
 }
 // Sit just above the tray icon (or below it, if the taskbar is at the top), kept on screen, and never
@@ -325,11 +327,11 @@ function hidePanel() {
 let placedAt = null; // where placePanel last put it, so its own moves aren't taken for drags
 function placePanel() {
   const [, h] = panel.getSize();
-  const saved = settings.panelPos;
+  const saved = settings.panelSpot; // { x, bottom }: the window's height changes, its bottom edge doesn't
   if (saved) { // dragged somewhere: stay there, kept on that screen
-    const { workArea: wa } = screen.getDisplayMatching({ x: saved.x, y: saved.y, width: PANEL_W, height: h });
+    const { workArea: wa } = screen.getDisplayMatching({ x: saved.x, y: saved.bottom - h, width: PANEL_W, height: h });
     const x = Math.round(Math.min(Math.max(saved.x, wa.x), wa.x + wa.width - PANEL_W));
-    const y = Math.round(Math.min(Math.max(saved.y, wa.y), wa.y + wa.height - h));
+    const y = Math.round(Math.min(Math.max(saved.bottom - h, wa.y), wa.y + wa.height - h));
     placedAt = { x, y };
     return panel.setBounds({ x, y, width: PANEL_W, height: h });
   }
@@ -353,8 +355,8 @@ function panelDragged() {
   const [x, y] = panel.getPosition();
   if (placedAt && Math.abs(placedAt.x - x) <= 2 && Math.abs(placedAt.y - y) <= 2) return; // our own move (give or take scaling)
   const home = trayPlace(panel.getSize()[1], false);
-  if (Math.hypot(x - home.x, y - home.y) < 60) { delete settings.panelPos; placePanel(); }
-  else settings.panelPos = { x, y };
+  if (Math.hypot(x - home.x, y - home.y) < 60) { delete settings.panelSpot; placePanel(); }
+  else settings.panelSpot = { x, bottom: y + panel.getSize()[1] };
   placedAt = { x, y };
   saveSettings();
 }
@@ -371,10 +373,20 @@ ipcMain.on('panel', (e, name, arg) => {
   if (!panel || e.sender !== panel.webContents) return;
   switch (name) {
     case 'height': {
+      // menus float above the cover, so the window grows upwards: its bottom edge (the cover) stays put
       const h = Math.min(Math.max(Math.ceil(+arg) || 0, 200), 900);
-      if (panel.getSize()[1] !== h) { panel.setSize(PANEL_W, h); if (panel.isVisible()) placePanel(); }
+      const b = panel.getBounds();
+      if (b.height !== h) {
+        if (panel.isVisible()) {
+          const { workArea: wa } = screen.getDisplayMatching(b);
+          const y = Math.round(Math.min(Math.max(b.y + b.height - h, wa.y), wa.y + wa.height - h));
+          placedAt = { x: b.x, y };
+          panel.setBounds({ x: b.x, y, width: PANEL_W, height: h });
+        } else panel.setSize(PANEL_W, h);
+      }
       break;
     }
+    case 'passthrough': panel.setIgnoreMouseEvents(!!arg, { forward: true }); break; // empty space around a menu: clicks go to the desktop
     case 'toggle': toggle(); break;
     case 'textscale': setTextScale(arg, false); break;
     case 'textscale-save': setTextScale(arg, true); toast(`Text size: ${Math.round(settings.textScale * 100)}%`); break;

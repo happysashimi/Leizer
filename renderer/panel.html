@@ -15,8 +15,10 @@
     <div id="hits"></div>
     <div id="discHit" title="Search lyrics"></div>
     <div id="tag"></div>
+    <div id="scrim" title="Close"></div>
+  </div>
 
-    <!-- one screen per setting; each slides in over the cover -->
+  <!-- one menu per setting: each pops up like its own little window above the cover -->
     <section class="screen" data-screen="colours" data-letter="E" data-name="Colours">
       <div id="modes" class="grid two"></div>
     </section>
@@ -42,8 +44,8 @@
     <section class="screen" data-screen="lang" data-letter="I" data-name="Languages" data-back="text">
       <p class="note">Japanese, Chinese, Korean and Russian songs</p>
       <div class="menu">
-        <button class="row card" data-script="original"><span class="k">As written</span><span class="v" lang="ja">夜に駆ける</span></button>
-        <button class="row card" data-script="roman"><span class="k">Romanised</span><span class="v">Yoru ni kakeru</span></button>
+        <button class="row opt" data-script="original"><span class="k">As written</span><span class="v" lang="ja">夜に駆ける</span></button>
+        <button class="row opt" data-script="roman"><span class="k">Romanised</span><span class="v">Yoru ni kakeru</span></button>
       </div>
     </section>
 
@@ -68,7 +70,6 @@
       </div>
       <div id="results"></div>
     </section>
-  </div>
   <script src="fonts.js"></script>
   <script src="panel.js"></script>
 </body>
