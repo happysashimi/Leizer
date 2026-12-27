@@ -589,7 +589,7 @@ const MENU_SIZE = { colours: [420, 330], editor: [400, 330], sync: [420, 232], s
 // Text: Size over Font, and beside them Romanisation (which also has the lyrics style), as tall as both.
 const GROUPS = { text: [['size', 'font'], ['lyrics']], lockin: [['lockin', 'screen'], ['place']], sync: [['sync'], ['app']] };
 const TILE = { size: [400, 186], font: [400, 226], lockin: [380, 176], screen: [380, 236], place: [380, 424], sync: [420, 232], app: [320, 232] }, GAP = 12; // each window fits its contents
-TILE.lyrics = [380, TILE.size[1] + GAP + TILE.font[1]];
+TILE.lyrics = [680, TILE.size[1] + GAP + TILE.font[1]];
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
 const clamp = (v, lo, hi) => Math.round(Math.min(Math.max(v, lo), hi));
@@ -657,7 +657,7 @@ function menuWindow(spot, group) {
       x: spot.x, y: spot.y, width: spot.w, height: spot.h,
       show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
       skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#111111',
-      webPreferences: { preload: path.join(__dirname, 'preload.js') },
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false }, // spins and slides never pause halfway
     });
     win.setAlwaysOnTop(true, 'pop-up-menu');
     win.on('blur', groupBlur);

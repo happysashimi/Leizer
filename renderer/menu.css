@@ -190,6 +190,29 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px;
 #results .hit-row .m b { display: inline-block; padding: 3px 8px; margin-left: 2px; background: #111; color: #fff; clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); }
 #results .msg { margin: 12px 0 0; text-align: center; font-size: 14px; letter-spacing: 0.06em; opacity: 0.8; }
 
+/* the Language window: settings on the left, the language wheel on the right */
+.langcols { display: flex; gap: 22px; align-items: stretch; }
+.langleft { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+.langright { flex: none; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.langright p.lbl { align-self: flex-start; }
+#wheel { position: relative; width: 290px; height: 290px; border-radius: 50%; cursor: grab; touch-action: none; user-select: none; overflow: hidden;
+  box-shadow: 0 0 0 3px var(--olive), 0 0 0 5px #111, 0 0 0 7px #2a2924; }
+#wheel.held { cursor: grabbing; }
+#wheelBg { position: absolute; inset: 0; border-radius: 50%; /* a wedge per language, alternating shades */
+  background: repeating-conic-gradient(from calc(90deg - var(--step) / 2), #23221e 0 var(--step), #1a1916 var(--step) calc(var(--step) * 2)); }
+#wheelBox { position: absolute; left: calc(50% + 50px); top: calc(50% - 13px); width: 100px; height: 26px; background: var(--fill);
+  clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%); }
+#wheelSpokes { position: absolute; inset: 0; }
+.spoke { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.spoke span { position: absolute; left: 58px; top: -9px; width: 82px; height: 18px; line-height: 18px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  color: #9a978c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; pointer-events: auto; cursor: pointer; }
+.spoke.flip span { left: -140px; text-align: right; } /* turned round: on the other side of the centre, still starting near it */
+.spoke span:hover { color: #fff; }
+.spoke.in span, .spoke.in span:hover { color: #111; }
+#wheelHub { position: absolute; left: calc(50% - 30px); top: calc(50% - 30px); width: 60px; height: 60px; border-radius: 50%; background: var(--olive);
+  box-shadow: 0 0 0 4px #111; pointer-events: none; }
+#wheelHub::after { content: ""; position: absolute; right: -9px; top: calc(50% - 6px); border: 6px solid transparent; border-left: 8px solid var(--olive); }
+
 /* the sliding switch: olive slots, one white block that slides to the chosen option (drag it, or click) */
 .seg { position: relative; }
 .seg .slot, .seg .thumb {

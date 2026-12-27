@@ -55,22 +55,29 @@
   </section>
 
   <section data-menu="lyrics" data-name="Language">
-    <p class="lbl">Script <span>· Japanese, Chinese, Korean, Russian</span></p>
-    <div class="grid two">
-      <button class="opt" data-script="original">As written <i lang="ja">夜に</i></button>
-      <button class="opt" data-script="roman">Romanised <i>Yoru ni</i></button>
-    </div>
-    <p class="lbl">Translate into</p>
-    <select id="trLang"></select>
-    <div class="grid three seg" id="trShow">
-      <button class="opt" data-trshow="below">Under it</button>
-      <button class="opt" data-trshow="only">Instead</button>
-      <button class="opt" data-trshow="turns">Take turns</button>
-    </div>
-    <p class="lbl">Lyrics style</p>
-    <div class="grid two">
-      <button class="opt" data-style="leizer">Leizer</button>
-      <button class="opt" data-style="subs">Subtitles</button>
+    <div class="langcols">
+      <div class="langleft">
+        <p class="lbl">Script <span>· Japanese, Chinese, Korean, Russian</span></p>
+        <div class="grid two">
+          <button class="opt" data-script="original">As written <i lang="ja">夜に</i></button>
+          <button class="opt" data-script="roman">Romanised <i>Yoru ni</i></button>
+        </div>
+        <p class="lbl">Show the translation</p>
+        <div class="grid three seg" id="trShow">
+          <button class="opt" data-trshow="below">Under it</button>
+          <button class="opt" data-trshow="only">Instead</button>
+          <button class="opt" data-trshow="turns">Take turns</button>
+        </div>
+        <p class="lbl">Lyrics style</p>
+        <div class="grid two">
+          <button class="opt" data-style="leizer">Leizer</button>
+          <button class="opt" data-style="subs">Subtitles</button>
+        </div>
+      </div>
+      <div class="langright">
+        <p class="lbl">Translate into <span>· spin it</span></p>
+        <div id="wheel"><div id="wheelBg"></div><div id="wheelBox"></div><div id="wheelSpokes"></div><div id="wheelHub"></div></div>
+      </div>
     </div>
   </section>
 

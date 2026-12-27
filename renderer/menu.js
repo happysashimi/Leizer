@@ -91,7 +91,6 @@ function makeSeg(el) {
 }
 const segs = [...document.querySelectorAll('.seg')].map(makeSeg);
 addEventListener('resize', () => segs.forEach((g) => g.update()));
-$('trLang').addEventListener('change', () => act('translate', $('trLang').value));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
 
 // one angle for every slant: each block leans by a quarter of its own height (tabs, buttons, boxes alike)
@@ -135,16 +134,111 @@ function showText(s) {
   document.querySelectorAll('[data-script]').forEach((b) => b.classList.toggle('on', b.dataset.script === s.script));
   document.querySelectorAll('[data-style]').forEach((b) => b.classList.toggle('on', b.dataset.style === (s.style || 'leizer')));
   // translation: the language list once, then what's chosen; how to show it only matters once it's on
-  const sel = $('trLang');
-  if (!sel.options.length && s.langs) {
-    sel.append(new Option('Off', ''), ...s.langs.map(([code, name]) => new Option(name, code)));
-  }
-  sel.value = s.translate || '';
+  if (s.langs) wheelShow(s.langs, s.translate || '');
   document.querySelectorAll('[data-trshow]').forEach((b) => b.classList.toggle('on', b.dataset.trshow === s.transShow));
   $('trShow').classList.toggle('off', !s.translate);
 }
 size.addEventListener('input', () => { showSize(); act('textscale', size.value / 100); });
 size.addEventListener('change', () => act('textscale-save', size.value / 100));
+
+// ---------- the language wheel ----------
+// Languages round a wheel like spokes; the one in the white box (at 3 o'clock, where it reads straight
+// across) is the one in use. Drag to spin it (it keeps turning a little, then settles on one), click a
+// language to bring it to the box, or scroll.
+const SHORT = { 'Bahasa Indonesia': 'Indonesia' };
+let wheelItems = null, rot = 0, spin = null, wheelCode = null;
+const STEP = () => 360 / wheelItems.length;
+const norm360 = (a) => ((a % 360) + 360) % 360;
+const atIndex = () => ((Math.round(-rot / STEP()) % wheelItems.length) + wheelItems.length) % wheelItems.length;
+function wheelDraw() {
+  const st = STEP(), sel = atIndex();
+  $('wheelBg').style.transform = `rotate(${rot}deg)`;
+  $('wheelSpokes').querySelectorAll('.spoke').forEach((el, i) => {
+    const a = norm360(i * st + rot);
+    const flip = a > 90 && a < 270; // the left half would read upside down: turn those round
+    el.style.transform = `rotate(${a}deg)${flip ? ' rotate(180deg)' : ''}`;
+    el.classList.toggle('flip', flip);
+    el.classList.toggle('in', i === sel);
+  });
+}
+function wheelBuild(langs) {
+  wheelItems = [['', 'Off'], ...langs.map(([c, n]) => [c, SHORT[n] || n])];
+  $('wheel').style.setProperty('--step', `${360 / wheelItems.length}deg`);
+  $('wheelSpokes').replaceChildren(...wheelItems.map(([code, name], i) => {
+    const el = document.createElement('div');
+    el.className = 'spoke';
+    el.innerHTML = '<span></span>';
+    el.firstChild.textContent = name;
+    el.dataset.i = i;
+    return el;
+  }));
+}
+function wheelTo(i, animate) { // turn so item i sits in the box, the short way round
+  const target = -i * STEP();
+  let d = norm360(target - rot); if (d > 180) d -= 360;
+  if (!animate) { rot += d; return wheelDraw(); }
+  const from = rot, t0 = performance.now(), dur = 380;
+  cancelAnimationFrame(spin);
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    rot = from + d * e;
+    wheelDraw();
+    if (k < 1) spin = requestAnimationFrame(step); else { spin = null; wheelPick(); }
+  };
+  spin = requestAnimationFrame(step);
+}
+function wheelPick() {
+  const code = wheelItems[atIndex()][0];
+  if (code !== wheelCode) { wheelCode = code; act('translate', code); }
+}
+let wheelHeld = false;
+function wheelShow(langs, code) {
+  if (!wheelItems) { wheelBuild(langs); wheelCode = code; wheelTo(Math.max(0, wheelItems.findIndex((x) => x[0] === code)), false); return; }
+  if (wheelHeld || spin) return; // you're turning it: don't fight
+  if (code !== wheelCode) { wheelCode = code; wheelTo(Math.max(0, wheelItems.findIndex((x) => x[0] === code)), true); }
+}
+if (NAME === 'lyrics') {
+  const w = $('wheel');
+  const angleAt = (e) => { const r = w.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; };
+  let last = 0, lastT = 0, vel = 0, moved = 0, downOn = null;
+  w.addEventListener('pointerdown', (e) => {
+    if (!wheelItems) return;
+    cancelAnimationFrame(spin); spin = null;
+    wheelHeld = true; moved = 0; vel = 0;
+    last = angleAt(e); lastT = performance.now();
+    downOn = e.target.closest('.spoke');
+    w.setPointerCapture(e.pointerId);
+    w.classList.add('held');
+  });
+  w.addEventListener('pointermove', (e) => {
+    if (!wheelHeld) return;
+    const a = angleAt(e), now = performance.now();
+    let d = a - last; if (d > 180) d -= 360; if (d < -180) d += 360;
+    rot += d; moved += Math.abs(d);
+    vel = 0.7 * vel + 0.3 * (d / Math.max(1, now - lastT)); // degrees a millisecond, smoothed
+    last = a; lastT = now;
+    wheelDraw();
+  });
+  const release = () => {
+    if (!wheelHeld) return;
+    wheelHeld = false;
+    w.classList.remove('held');
+    if (moved < 3) { if (downOn) wheelTo(+downOn.dataset.i, true); return; } // a click: bring that one round
+    if (performance.now() - lastT > 80) vel = 0; // held still before letting go: no fling
+    let t0 = performance.now();
+    const coast = (t) => { // keeps turning, slowing down, then settles on the nearest
+      const dt = t - t0; t0 = t;
+      rot += vel * dt; vel *= Math.pow(0.994, dt);
+      wheelDraw();
+      if (Math.abs(vel) > 0.03) spin = requestAnimationFrame(coast);
+      else { spin = null; wheelTo(atIndex(), true); }
+    };
+    spin = requestAnimationFrame(coast);
+  };
+  w.addEventListener('pointerup', release);
+  w.addEventListener('pointercancel', release);
+  w.addEventListener('wheel', (e) => { e.preventDefault(); if (wheelItems && !wheelHeld) wheelTo((atIndex() + (e.deltaY > 0 ? 1 : -1) + wheelItems.length) % wheelItems.length, true); }, { passive: false });
+}
 
 // ---------- your own colours: presets and the gradient editor ----------
 const gradCss = (l, angle) => {
