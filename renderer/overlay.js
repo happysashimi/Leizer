@@ -598,8 +598,7 @@ function settle(c) {
 // ---------- placement & background ----------
 
 // random spot that doesn't overlap what's on screen; wide lines may run off the right edge
-// the part of the screen lines may land in: all of it, the centre, the upper or lower third,
-// and inside your drawn area if there is one
+// the part of the screen lines may land in: all of it, the centre, the upper or lower third, or your drawn area
 function lineArea() {
   const W = innerWidth, H = innerHeight;
   let a = { x0: W * 0.05, x1: W * 0.95, y0: H * 0.07, y1: H * 0.88 };
@@ -607,11 +606,7 @@ function lineArea() {
   if (place.position === 'upper') a = { ...a, y0: H * 0.05, y1: H * 0.38 };
   if (place.position === 'lower') a = { ...a, y0: H * 0.6, y1: H * 0.92 };
   const b = place.bounds;
-  if (b) {
-    const box = { x0: b.x * W, x1: (b.x + b.w) * W, y0: b.y * H, y1: (b.y + b.h) * H };
-    const both = { x0: Math.max(a.x0, box.x0), x1: Math.min(a.x1, box.x1), y0: Math.max(a.y0, box.y0), y1: Math.min(a.y1, box.y1) };
-    a = both.x1 - both.x0 > 80 && both.y1 - both.y0 > 40 ? both : box; // the two don't overlap: your area wins
-  }
+  if (place.position === 'area' && b) a = { x0: b.x * W, x1: (b.x + b.w) * W, y0: b.y * H, y1: (b.y + b.h) * H };
   return a;
 }
 function findSpot(c) {

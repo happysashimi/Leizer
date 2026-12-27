@@ -12,7 +12,7 @@ document.title = section.dataset.name;
 document.body.classList.toggle('deep', params.has('deep'));
 
 // resting: just the big label; the mouse on the window brings the controls in, leaving puts the label back
-const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Editor', lockin: 'Lock in', screen: 'Screen', place: 'Position', app: 'Settings', sync: 'Sync', search: 'Lyrics' };
+const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Your colours', lockin: 'Lock in', screen: 'Screen', place: 'Position', app: 'Settings', sync: 'Sync', search: 'Lyrics' };
 $('idleText').textContent = LABELS[NAME] || section.dataset.name;
 $('name').textContent = LABELS[NAME] || section.dataset.name;
 if (params.has('idle')) {
@@ -31,6 +31,59 @@ document.querySelectorAll('[data-script]').forEach((b) => b.addEventListener('cl
 document.querySelectorAll('[data-style]').forEach((b) => b.addEventListener('click', () => act('style', b.dataset.style)));
 document.querySelectorAll('[data-position]').forEach((b) => b.addEventListener('click', () => act('position', b.dataset.position)));
 document.querySelectorAll('[data-trshow]').forEach((b) => b.addEventListener('click', () => act('transshow', b.dataset.trshow)));
+
+// a sliding switch: options in a row, the chosen one marked by a white block that slides (or is dragged)
+// between them. Used where there are only a few choices of one thing.
+function makeSeg(el) {
+  const opts = [...el.querySelectorAll('button')];
+  const thumb = document.createElement('i');
+  thumb.className = 'thumb';
+  el.prepend(thumb);
+  for (const b of opts) { const slot = document.createElement('u'); slot.className = 'slot'; el.prepend(slot); b.seat = slot; b.addEventListener('mouseenter', () => slot.classList.add('hi')); b.addEventListener('mouseleave', () => slot.classList.remove('hi')); }
+  let dragX = null, moved = false;
+  const place = (b, x) => {
+    for (const o of opts) { o.seat.style.left = `${o.offsetLeft}px`; o.seat.style.width = `${o.offsetWidth}px`; }
+    if (!b) return;
+    thumb.style.width = `${b.offsetWidth}px`;
+    thumb.style.left = `${x ?? b.offsetLeft}px`;
+  };
+  const nearest = (x) => opts.reduce((best, o) => (Math.abs(o.offsetLeft + o.offsetWidth / 2 - x) < Math.abs(best.offsetLeft + best.offsetWidth / 2 - x) ? o : best));
+  el.addEventListener('pointerdown', (e) => {
+    if (el.classList.contains('off')) return;
+    dragX = e.clientX; moved = false;
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (dragX === null) return;
+    if (Math.abs(e.clientX - dragX) > 4) moved = true;
+    if (!moved) return;
+    el.classList.add('dragging');
+    const r = el.getBoundingClientRect(), w = thumb.offsetWidth;
+    const x = Math.min(Math.max(e.clientX - r.left - w / 2, 0), r.width - w);
+    place(opts.find((o) => o.classList.contains('on')) || opts[0], x);
+    const n = nearest(x + w / 2);
+    for (const o of opts) o.classList.toggle('lit', o === n);
+  });
+  const end = (e) => {
+    if (dragX === null) return;
+    dragX = null;
+    el.classList.remove('dragging');
+    for (const o of opts) o.classList.remove('lit');
+    const r = el.getBoundingClientRect();
+    const b = moved ? nearest(parseFloat(thumb.style.left) + thumb.offsetWidth / 2) : opts.find((o) => { const q = o.getBoundingClientRect(); return e.clientX >= q.left && e.clientX <= q.right; }) || nearest(e.clientX - r.left);
+    for (const o of opts) o.classList.toggle('on', o === b);
+    place(b);
+    b.click();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  opts.forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault()));
+  el.update = () => { if (dragX === null) place(opts.find((o) => o.classList.contains('on'))); };
+  el.classList.add('ready');
+  return el;
+}
+const segs = [...document.querySelectorAll('.seg')].map(makeSeg);
+addEventListener('resize', () => segs.forEach((g) => g.update()));
 $('trLang').addEventListener('change', () => act('translate', $('trLang').value));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
 
@@ -80,7 +133,8 @@ function showText(s) {
     sel.append(new Option('Off', ''), ...s.langs.map(([code, name]) => new Option(name, code)));
   }
   sel.value = s.translate || '';
-  document.querySelectorAll('[data-trshow]').forEach((b) => { b.classList.toggle('on', b.dataset.trshow === s.transShow); b.disabled = !s.translate; });
+  document.querySelectorAll('[data-trshow]').forEach((b) => b.classList.toggle('on', b.dataset.trshow === s.transShow));
+  $('trShow').classList.toggle('off', !s.translate);
 }
 size.addEventListener('input', () => { showSize(); act('textscale', size.value / 100); });
 size.addEventListener('change', () => act('textscale-save', size.value / 100));
@@ -109,19 +163,37 @@ function swatch(name, look, on, del) {
   }
   return b;
 }
+// Colours: one switch between following the screen and gradients; gradients holds the ready-made ones,
+// yours, and + to make your own (which opens the editor beside it)
+let tab = null;
+function showTab(t) {
+  tab = t;
+  document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  document.querySelectorAll('[data-pane]').forEach((p) => { p.style.display = p.dataset.pane === t ? '' : 'none'; });
+  $('colTabs').update();
+}
+if (NAME === 'colours') document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 function showPresets(s) {
   const custom = s.colorMode === 'custom';
-  $('grads').replaceChildren(...s.gradients.map((g, i) => {
-    const b = swatch(g.name, g.look, custom && same(g.look, s.look));
-    b.addEventListener('click', () => act('preset', i));
-    return b;
-  }));
-  $('mine').replaceChildren(...s.presets.map((g, i) => {
-    const b = swatch(g.name, g.look, custom && same(g.look, s.look), () => act('delpreset', i));
-    b.addEventListener('click', () => act('mine', i));
-    return b;
-  }));
-  $('mineNone').style.display = s.presets.length ? 'none' : '';
+  if (!tab) showTab(custom ? 'grad' : 'auto');
+  const plus = document.createElement('button');
+  plus.className = 'swatch plus';
+  plus.innerHTML = '<span>+ Your own</span>';
+  plus.title = 'Make your own gradient';
+  plus.addEventListener('click', () => act('openeditor'));
+  $('grads').replaceChildren(
+    ...s.gradients.map((g, i) => {
+      const b = swatch(g.name, g.look, custom && same(g.look, s.look));
+      b.addEventListener('click', () => act('preset', i));
+      return b;
+    }),
+    ...s.presets.map((g, i) => {
+      const b = swatch(g.name, g.look, custom && same(g.look, s.look), () => act('delpreset', i));
+      b.addEventListener('click', () => act('mine', i));
+      return b;
+    }),
+    plus,
+  );
 }
 
 // the editor: a bar of colour stops (click to add, drag to move, drag off to remove), a colour field for
@@ -143,7 +215,6 @@ function showEditor(s) {
 function drawEditor() {
   if (!look) return;
   $('gtrack').style.background = gradCss({ ...look, type: 'linear' }, 90);
-  $('gradSample').style.setProperty('--grad', gradCss(look));
   $('gbar').querySelectorAll('.gstop').forEach((x) => x.remove());
   look.stops.forEach((st, i) => {
     const h = document.createElement('div');
@@ -153,10 +224,7 @@ function drawEditor() {
     h.dataset.i = i;
     $('gbar').appendChild(h);
   });
-  document.querySelectorAll('[data-gtype]').forEach((b) => b.classList.toggle('on', b.dataset.gtype === look.type));
-  $('angleRow').style.visibility = look.type === 'linear' ? '' : 'hidden';
-  $('gangle').value = look.angle;
-  $('gangleOut').textContent = `${look.angle}°`;
+  document.querySelectorAll('[data-dir]').forEach((b) => b.classList.toggle('on', look.type === 'radial' ? b.dataset.dir === 'radial' : b.dataset.dir === String(look.angle)));
 }
 const hex = (r, g, b) => '#' + [r, g, b].map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
 const rgbOf = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
@@ -217,7 +285,7 @@ if (NAME === 'editor') {
     drawEditor();
     sendLook();
   });
-  // the colour field: across, every hue; down, from white through the full colour to black. Greys underneath.
+  // the colour field: across, every hue; down, from white through the full colour to black. Greys in the last strip.
   const pick = (el, at) => (e) => {
     if (!look) return;
     const r = el.getBoundingClientRect();
@@ -226,14 +294,17 @@ if (NAME === 'editor') {
     drawEditor();
     sendLook();
   };
-  for (const [el, at] of [[$('field'), (x, y) => hslHex(x * 360, 1, 1 - y)], [$('greys'), (x) => hslHex(0, 0, x)]]) {
+  for (const [el, at] of [[$('field'), (x, y) => (x > 0.9 ? hslHex(0, 0, 1 - y) : hslHex((x / 0.9) * 360, 1, 1 - y))]]) {
     const f = pick(el, at);
     el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); dragging = true; f(e); });
     el.addEventListener('pointermove', (e) => { if (e.buttons & 1) f(e); });
     el.addEventListener('pointerup', () => { dragging = false; act('look', look); });
   }
-  document.querySelectorAll('[data-gtype]').forEach((b) => b.addEventListener('click', () => { look.type = b.dataset.gtype; drawEditor(); act('look', look); }));
-  $('gangle').addEventListener('input', () => { look.angle = +$('gangle').value; drawEditor(); sendLook(); });
+  document.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.dir === 'radial') look.type = 'radial'; else { look.type = 'linear'; look.angle = +b.dataset.dir; }
+    drawEditor();
+    act('look', look);
+  }));
   $('gsave').addEventListener('click', () => { act('look', look); act('savepreset'); });
 }
 
@@ -304,6 +375,7 @@ window.bridge.on('results', ({ items, current }) => {
     return b;
   }));
   slant();
+  segs.forEach((g) => g.update());
 });
 
 // ---------- state from the app ----------
@@ -341,8 +413,11 @@ window.bridge.on('panel', (s) => {
   }
   if (NAME === 'place') {
     document.querySelectorAll('[data-position]').forEach((b) => b.classList.toggle('on', b.dataset.position === s.position));
-    $('boundsBtn').textContent = s.hasBounds ? 'Draw a new area' : 'Draw an area';
-    $('boundsClear').style.display = s.hasBounds ? '' : 'none';
+    const b = s.bounds; // your own area, drawn to scale in its little screen
+    $('areaBox').style.display = b ? '' : 'none';
+    if (b) Object.assign($('areaBox').style, { left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
+    $('areaPlus').style.display = b ? 'none' : '';
+    $('areaLbl').textContent = s.position === 'area' ? 'Redraw' : b ? 'Your own' : 'Draw your own';
   }
   if (NAME === 'editor') showEditor(s);
   $('synced').textContent = s.synced;

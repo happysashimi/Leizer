@@ -12,27 +12,25 @@
   <header><h2 id="name"></h2><button class="x" data-act="closemenu" title="Close (Esc)">✕</button></header>
 
   <section data-menu="colours" data-name="Colours">
-    <p class="lbl">Automatic <span>· follows what's on screen</span></p>
-    <div id="modes" class="grid three"></div>
-    <p class="lbl">Gradients</p>
-    <div id="grads" class="grid three swatches"></div>
-    <p class="lbl">Yours</p>
-    <div id="mine" class="grid three swatches"></div>
-    <p class="note" id="mineNone">Make one in the editor, then save it</p>
+    <div class="grid two seg" id="colTabs">
+      <button class="opt" data-tab="auto">Follow the screen</button>
+      <button class="opt" data-tab="grad">Gradients</button>
+    </div>
+    <div class="tab" data-pane="auto"><div id="modes" class="grid three"></div></div>
+    <div class="tab" data-pane="grad"><div id="grads" class="grid three swatches"></div></div>
   </section>
 
-  <section data-menu="editor" data-name="Editor">
-    <div class="sample" id="gradSample"><span>Sing it back</span></div>
+  <section data-menu="editor" data-name="Your colours">
     <div id="gbar"><div id="gtrack"></div></div>
     <p class="note">Click the bar to add a colour · drag one off to remove it</p>
     <div id="field"></div>
-    <div id="greys"></div>
-    <div class="grid two" id="gtype">
-      <button class="opt" data-gtype="linear">Across</button>
-      <button class="opt" data-gtype="radial">From the middle</button>
+    <div class="grid four" id="gdir">
+      <button class="opt" data-dir="90" title="Left to right">→</button>
+      <button class="opt" data-dir="135" title="Corner to corner">↘</button>
+      <button class="opt" data-dir="180" title="Top to bottom">↓</button>
+      <button class="opt" data-dir="radial" title="From the middle">◎</button>
     </div>
-    <div class="line" id="angleRow"><input id="gangle" type="range" min="0" max="355" step="5"><output id="gangleOut">90°</output></div>
-    <button class="big small" id="gsave"><span>Save to your colours</span></button>
+    <button class="big small" id="gsave"><span>Save</span></button>
   </section>
 
   <section data-menu="size" data-name="Size">
@@ -61,7 +59,7 @@
     </div>
     <p class="lbl">Translate into</p>
     <select id="trLang"></select>
-    <div class="grid three" id="trShow">
+    <div class="grid three seg" id="trShow">
       <button class="opt" data-trshow="below">Under it</button>
       <button class="opt" data-trshow="only">Instead</button>
       <button class="opt" data-trshow="turns">Take turns</button>
@@ -91,17 +89,14 @@
   </section>
 
   <section data-menu="place" data-name="Position">
-    <p class="lbl">Where lines land</p>
-    <div class="grid two">
-      <button class="opt" data-position="anywhere">Anywhere</button>
-      <button class="opt" data-position="centre">Centre</button>
-      <button class="opt" data-position="upper">Upper third</button>
-      <button class="opt" data-position="lower">Lower third</button>
+    <div class="screens">
+      <button class="scr" data-position="anywhere"><i class="mon"><b class="z-anywhere"></b></i><span>Anywhere</span></button>
+      <button class="scr" data-position="upper"><i class="mon"><b class="z-upper"></b></i><span>Top</span></button>
+      <button class="scr" data-position="centre"><i class="mon"><b class="z-centre"></b></i><span>Middle</span></button>
+      <button class="scr" data-position="lower"><i class="mon"><b class="z-lower"></b></i><span>Bottom</span></button>
+      <button class="scr" data-position="area"><i class="mon"><b id="areaBox"></b><em id="areaPlus">+</em></i><span id="areaLbl">Draw your own</span></button>
     </div>
-    <p class="lbl">Keep inside an area</p>
-    <button class="opt" id="boundsBtn" data-act="drawbounds">Draw an area</button>
-    <button class="opt" id="boundsClear" data-act="clearbounds">Use the whole screen</button>
-    <p class="note">Subtitles always sit at the bottom</p>
+    <p class="note" id="placeNote">Subtitles always sit at the bottom</p>
   </section>
 
   <section data-menu="sync" data-name="Sync">

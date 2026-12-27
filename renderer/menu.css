@@ -106,11 +106,6 @@ button.swatch:hover i { display: block; }
 #modes button { height: 34px; font-size: 12px; }
 
 /* the gradient editor */
-#gradSample { flex: none; height: 64px; }
-#gradSample span {
-  font: 400 34px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.03em; text-transform: uppercase;
-  background-image: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
-}
 #gbar { position: relative; height: 26px; margin: 4px 8px 0; cursor: copy; touch-action: none; }
 #gtrack { position: absolute; inset: 4px 0; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.15); }
 .gstop {
@@ -120,15 +115,12 @@ button.swatch:hover i { display: block; }
 .gstop.on { box-shadow: 0 0 0 2px #111, 0 0 0 4px #fff; z-index: 1; }
 .gstop.gone { opacity: 0.25; }
 #field {
-  height: 74px; cursor: crosshair; touch-action: none;
-  background: linear-gradient(to bottom, #fff, rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, 0) 50%, #000),
-    linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  height: 110px; cursor: crosshair; touch-action: none; /* every hue, light to dark; the last strip is greys */
+  background: linear-gradient(to bottom, #fff, #000) right / 10% 100% no-repeat,
+    linear-gradient(to bottom, #fff, rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, 0) 50%, #000) left / 90% 100% no-repeat,
+    linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) left / 90% 100% no-repeat;
 }
-#greys { height: 16px; margin-top: -4px; cursor: crosshair; touch-action: none; background: linear-gradient(to right, #000, #fff); }
-#gtype button { height: 34px; font-size: 13px; }
-#screens button, #boundsBtn, #boundsClear, [data-menu=app] button { height: 40px; font-size: 14px; letter-spacing: 0.04em; }
-#angleRow { gap: 12px; }
-#angleRow output { width: 46px; text-align: right; font-size: 14px; }
+#screens button, [data-menu=app] button { height: 40px; font-size: 14px; letter-spacing: 0.04em; }
 .big.small { height: 44px; }
 .big.small span { font-size: 18px; }
 select option { background: #111; color: #fff; text-transform: none; }
@@ -194,3 +186,45 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px;
 #results .hit-row .m { flex: none; font: 700 11px/1 "Bahnschrift", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
 #results .hit-row .m b { display: inline-block; padding: 3px 8px; margin-left: 2px; background: #111; color: #fff; clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); }
 #results .msg { margin: 12px 0 0; text-align: center; font-size: 14px; letter-spacing: 0.06em; opacity: 0.8; }
+
+/* the sliding switch: olive slots, one white block that slides to the chosen option (drag it, or click) */
+.seg { position: relative; }
+.seg .slot, .seg .thumb {
+  position: absolute; top: 0; height: 100%; pointer-events: none;
+  clip-path: polygon(var(--sk) 0, 100% 0, calc(100% - var(--sk)) 100%, 0 100%);
+}
+.seg .slot { background: var(--olive); transition: background 0.15s; }
+.seg .slot.hi { background: var(--olive-hi); }
+.seg .thumb { background: #fff; z-index: 1; transition: left 0.3s cubic-bezier(0.3, 1.25, 0.5, 1), width 0.3s; }
+.seg.dragging .thumb { transition: none; }
+.seg button, .seg button:hover, .seg button.on, .seg button.on:hover { position: relative; z-index: 2; background: transparent; color: #fff; transition: color 0.2s; }
+.seg button.on, .seg button.on:hover { color: #111; }
+.seg.dragging button.on, .seg.dragging button.on:hover { color: #fff; }
+.seg.dragging button.lit, .seg.dragging button.lit:hover { color: #111; }
+.seg:not(.ready) .thumb { display: none; }
+.seg.off { opacity: 0.4; pointer-events: none; }
+.seg.off .thumb { background: var(--olive-hi); }
+#colTabs button { height: 40px; }
+.tab { display: flex; flex-direction: column; }
+button.swatch.plus { background: #2a2924; color: #bbb; text-shadow: none; }
+button.swatch.plus:hover { background: var(--olive); color: #fff; filter: none; }
+
+/* the gradient editor */
+.grid.four { grid-template-columns: repeat(4, 1fr); }
+#gdir button { height: 38px; font-size: 20px; letter-spacing: 0; text-transform: none; }
+
+/* position: little screens, the lit part is where lines land */
+.screens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
+button.scr, button.scr:hover, button.scr.on, button.scr.on:hover {
+  clip-path: none; background: transparent; padding: 0; height: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; color: #aaa;
+}
+button.scr .mon { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; background: #2a2924; box-shadow: inset 0 0 0 2px #3a3832; transition: box-shadow 0.15s; }
+button.scr .mon b { position: absolute; background: var(--olive); transition: background 0.15s; }
+button.scr .mon em { position: absolute; inset: 0; display: grid; place-items: center; font: 400 26px/1 "Leizer Anton", Impact, sans-serif; font-style: normal; color: var(--olive-hi); }
+button.scr .z-anywhere { inset: 10% 6%; } button.scr .z-upper { inset: 6% 6% 62% 6%; } button.scr .z-centre { inset: 30% 16%; } button.scr .z-lower { inset: 62% 6% 6% 6%; }
+button.scr span { font-size: 12px; letter-spacing: 0.05em; }
+button.scr:hover .mon { box-shadow: inset 0 0 0 2px var(--olive-hi); }
+button.scr:hover .mon b { background: var(--olive-hi); }
+button.scr.on .mon { box-shadow: inset 0 0 0 2px #fff; }
+button.scr.on .mon b { background: var(--fill); }
+button.scr.on span { color: #fff; }

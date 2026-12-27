@@ -29,10 +29,11 @@ function loadSettings() {
   settings.look = cleanLook(settings.look);
   settings.presets = Array.isArray(settings.presets)
     ? settings.presets.map((p) => p && cleanLook(p.look) && { name: String(p.name || 'Mine').slice(0, 24), look: cleanLook(p.look) }).filter(Boolean).slice(-12) : [];
-  if (!['anywhere', 'centre', 'upper', 'lower'].includes(settings.position)) settings.position = 'anywhere';
+
   if (typeof settings.screen !== 'string') settings.screen = 'primary';
   const b = settings.bounds;
   if (b && !['x', 'y', 'w', 'h'].every((k) => Number.isFinite(b[k]) && b[k] >= 0 && b[k] <= 1)) settings.bounds = null;
+  if (!['anywhere', 'centre', 'upper', 'lower', 'area'].includes(settings.position) || (settings.position === 'area' && !settings.bounds)) settings.position = 'anywhere';
 }
 // Settings to a file and back: your look, colours, presets, position and sync fixes, to move to another
 // computer or keep safe. The panel's spot isn't included: it belongs to this screen.
@@ -90,7 +91,6 @@ const GRADIENTS = [ // ready-made looks
   ['Leizer', ['#df9235', '#fff1d6']], ['Sunset', ['#ff5f6d', '#ffc371']], ['Ocean', ['#2193b0', '#6dd5ed']],
   ['Neon', ['#f72585', '#7209b7', '#4cc9f0']], ['Ember', ['#ff4e00', '#ec9f05']], ['Mint', ['#00b09b', '#96c93d']],
   ['Vapor', ['#ff71ce', '#01cdfe', '#05ffa1']], ['Gold', ['#f7971e', '#ffd200']], ['Frost', ['#ffffff', '#a1c4fd']],
-  ['Mono', ['#ffffff', '#8f8f8f']],
 ].map(([name, cs]) => ({ name, look: { type: 'linear', angle: 90, stops: cs.map((c, i) => ({ c, p: Math.round((100 * i) / (cs.length - 1)) })) } }));
 function cleanLook(l) {
   if (!l || typeof l !== 'object' || !Array.isArray(l.stops)) return null;
@@ -454,7 +454,7 @@ ipcMain.on('lockin', (e, rect) => {
   if (!rect) return;
   if (lockMode === 'bounds') { // kept as parts of the screen, so it survives a change of resolution
     const { width: W, height: H } = targetDisplay().bounds;
-    setPlace(undefined, { x: rect.x / W, y: rect.y / H, w: rect.w / W, h: rect.h / H });
+    setPlace('area', { x: rect.x / W, y: rect.y / H, w: rect.w / W, h: rect.h / H });
     toast('Lyrics stay inside your area');
   } else setZone(rect);
 });
@@ -528,7 +528,7 @@ function panelState() {
     screen: settings.screen,
     displays: displaysInfo(),
     position: settings.position,
-    hasBounds: !!settings.bounds,
+    bounds: settings.bounds,
     colorMode: settings.colorMode,
     modes: MODES,
     synced: sync.anchors.length ? `Synced (${sync.anchors.length} tap${sync.anchors.length > 1 ? 's' : ''})` : 'Not synced',
@@ -576,11 +576,11 @@ function hidePanel() {
 // Colours, Sync and the lyrics search each open in a small window of their own above the panel.
 // Text opens three at once (size over font, beside a tall romanisation window); those rest as big labels
 // and show their controls while the mouse is on them. Clicking anywhere else closes them all.
-const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
+const MENU_SIZE = { colours: [420, 330], editor: [400, 330], sync: [420, 232], search: [480, 392] };
 // a letter that opens several windows, column by column from the left (colour has its own letter, E).
 // Text: Size over Font, and beside them Romanisation (which also has the lyrics style), as tall as both.
-const GROUPS = { text: [['size', 'font'], ['lyrics']], colours: [['colours'], ['editor']], lockin: [['lockin', 'screen'], ['place']], sync: [['sync'], ['app']] };
-const TILE = { size: [400, 186], font: [400, 226], colours: [400, 470], editor: [420, 470], lockin: [380, 176], screen: [380, 236], place: [380, 424], sync: [420, 232], app: [320, 232] }, GAP = 12; // each window fits its contents
+const GROUPS = { text: [['size', 'font'], ['lyrics']], lockin: [['lockin', 'screen'], ['place']], sync: [['sync'], ['app']] };
+const TILE = { size: [400, 186], font: [400, 226], lockin: [380, 176], screen: [380, 236], place: [380, 424], sync: [420, 232], app: [320, 232] }, GAP = 12; // each window fits its contents
 TILE.lyrics = [380, TILE.size[1] + GAP + TILE.font[1]];
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
@@ -639,7 +639,12 @@ function openMenu(key) {
   closeMenus();
   menuKey = key;
   const group = cols.flat().length > 1;
-  for (const spot of menuSpots(cols)) {
+  for (const spot of menuSpots(cols)) menus.push({ name: spot.name, win: menuWindow(spot, group) });
+  if (!group) menus[0].win.webContents.once('did-finish-load', () => { if (!menus[0]?.win.isDestroyed()) menus[0].win.focus(); }); // typing goes to the search
+  pushPanel();
+}
+function menuWindow(spot, group) {
+  {
     const win = new BrowserWindow({
       x: spot.x, y: spot.y, width: spot.w, height: spot.h,
       show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
@@ -654,10 +659,19 @@ function openMenu(key) {
       win.showInactive(); // the panel keeps the focus, so they all show without one stealing it from another
     });
     win.loadFile(path.join(__dirname, 'renderer', 'menu.html'), { query: group ? { menu: spot.name, idle: '1' } : { menu: spot.name } });
-    menus.push({ name: spot.name, win });
+    return win;
   }
-  if (!group) menus[0].win.webContents.once('did-finish-load', () => { if (!menus[0]?.win.isDestroyed()) menus[0].win.focus(); }); // typing goes to the search
-  pushPanel();
+}
+
+// Your own colours: the editor opens beside the Colours window (on its left, or its right if there's no room)
+function openEditor() {
+  const col = menus.find((m) => m.name === 'colours');
+  if (!col || menus.some((m) => m.name === 'editor')) return;
+  const c = col.win.getBounds(), [w, h] = MENU_SIZE.editor;
+  const { workArea: wa } = screen.getDisplayMatching(c);
+  let x = c.x - GAP - w;
+  if (x < wa.x) x = c.x + c.width + GAP;
+  menus.push({ name: 'editor', win: menuWindow({ name: 'editor', x: clamp(x, wa.x, wa.x + wa.width - w), y: c.y + c.height - h, w, h }, false) });
 }
 
 // Sit just above the tray icon (or below it, if the taskbar is at the top), kept on screen. Always the
@@ -736,7 +750,11 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'drawbounds': hidePanel(); lockIn('bounds'); break;
     case 'clearbounds': setPlace(undefined, null); toast('Lyrics can use the whole screen'); break;
     case 'screen': if (arg === 'primary' || arg === 'all' || screen.getAllDisplays().some((d) => String(d.id) === arg)) setScreen(arg); break;
-    case 'position': if (['anywhere', 'centre', 'upper', 'lower'].includes(arg)) setPlace(arg); break;
+    case 'position':
+      if (arg === 'area') { if (settings.bounds && settings.position !== 'area') setPlace('area'); else { hidePanel(); lockIn('bounds'); } } // none yet, or picked again: draw it
+      else if (['anywhere', 'centre', 'upper', 'lower'].includes(arg)) setPlace(arg);
+      break;
+    case 'openeditor': openEditor(); break;
     case 'folder': hidePanel(); fs.mkdirSync(LYRICS_DIR(), { recursive: true }); shell.openPath(LYRICS_DIR()); break;
     case 'startup': if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: !!arg }); updateTray(); } break;
     case 'search': searchFromPanel(arg, e.sender); break;
