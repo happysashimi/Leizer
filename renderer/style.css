@@ -192,7 +192,12 @@ html, body {
   background: rgba(0, 0, 0, 0.6); color: #fff;
   font-family: var(--lyric-font, serif); font-weight: var(--lyric-weight, 600); font-size: calc(32px * var(--subscale, 1));
 }
+#subs span.b { font-size: calc(22px * var(--subscale, 1)); opacity: 0.9; }
+#subs:not(.two) br, #subs:not(.two) span.b { display: none; }
 #subs.on { opacity: 1; }
+/* a translation under a lyric line: smaller, and it fades in once the line has started */
+.box.trbox { font-size: calc(var(--size) * 0.58); white-space: nowrap; animation: trIn 0.8s ease 0.5s both; }
+@keyframes trIn { from { opacity: 0; } to { opacity: 0.9; } }
 #subs.on.swap { opacity: 0; }
 html.font-brutal #subs span { text-transform: uppercase; }
 html.subs #stage { display: none; }

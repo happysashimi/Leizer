@@ -12,7 +12,7 @@ document.title = section.dataset.name;
 document.body.classList.toggle('deep', params.has('deep'));
 
 // resting: just the big label; the mouse on the window brings the controls in, leaving puts the label back
-const LABELS = { size: 'Text size', colours: 'Text colour', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Romanisation', sync: 'Sync', search: 'Lyrics' };
+const LABELS = { size: 'Text size', colours: 'Text colour', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', sync: 'Sync', search: 'Lyrics' };
 $('idleText').textContent = LABELS[NAME] || section.dataset.name;
 $('name').textContent = LABELS[NAME] || section.dataset.name;
 if (params.has('idle')) {
@@ -29,10 +29,12 @@ let state = null;
 document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
 document.querySelectorAll('[data-script]').forEach((b) => b.addEventListener('click', () => act('script', b.dataset.script)));
 document.querySelectorAll('[data-style]').forEach((b) => b.addEventListener('click', () => act('style', b.dataset.style)));
+document.querySelectorAll('[data-trshow]').forEach((b) => b.addEventListener('click', () => act('transshow', b.dataset.trshow)));
+$('trLang').addEventListener('change', () => act('translate', $('trLang').value));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
 
 // one angle for every slant: each block leans by a quarter of its own height (tabs, buttons, boxes alike)
-const SLANTED = 'button:not(.x), header h2, #idle span, .sample, #searchForm input';
+const SLANTED = 'button:not(.x), header h2, #idle span, .sample, #searchForm input, select';
 function slant() {
   for (const el of document.querySelectorAll(SLANTED)) {
     const h = el.offsetHeight;
@@ -71,6 +73,13 @@ function showText(s) {
   }));
   document.querySelectorAll('[data-script]').forEach((b) => b.classList.toggle('on', b.dataset.script === s.script));
   document.querySelectorAll('[data-style]').forEach((b) => b.classList.toggle('on', b.dataset.style === (s.style || 'leizer')));
+  // translation: the language list once, then what's chosen; how to show it only matters once it's on
+  const sel = $('trLang');
+  if (!sel.options.length && s.langs) {
+    sel.append(new Option('Off', ''), ...s.langs.map(([code, name]) => new Option(name, code)));
+  }
+  sel.value = s.translate || '';
+  document.querySelectorAll('[data-trshow]').forEach((b) => { b.classList.toggle('on', b.dataset.trshow === s.transShow); b.disabled = !s.translate; });
 }
 size.addEventListener('input', () => { showSize(); act('textscale', size.value / 100); });
 size.addEventListener('change', () => act('textscale-save', size.value / 100));

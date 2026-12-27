@@ -10,10 +10,11 @@ const { detectSource } = require('./source');
 const { palette, schemeFor, MODES } = require('./renderer/color');
 const { FONTS } = require('./renderer/fonts');
 const { romanizeSong } = require('./romanize');
+const translator = require('./translate');
 
 // ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original', style: 'leizer' };
+let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original', style: 'leizer', translate: '', transShow: 'below' };
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
   if (!MODES.some((m) => m.id === settings.colorMode)) settings.colorMode = 'legacy';
@@ -51,6 +52,16 @@ function setStyle(v) {
   send('style', v);
   toast(v === 'subs' ? 'Lyrics style: subtitles' : 'Lyrics style: Leizer');
   updateTray();
+}
+// Translation: '' (off) or a language code, and how it's shown: under each line, instead of it, or taking turns.
+function setTranslate(lang, show) {
+  if (lang !== undefined) settings.translate = lang;
+  if (show !== undefined) settings.transShow = show;
+  saveSettings();
+  const name = (translator.LANGS.find((l) => l[0] === settings.translate) || [])[1];
+  toast(name ? `Translating into ${name}` : 'Translation off');
+  updateTray();
+  if (lyrics) showLyrics(currentKey);
 }
 // Lyrics in other scripts: as written, or in Latin letters. Takes effect on the song that's playing now.
 function setScript(v) {
@@ -331,6 +342,9 @@ function panelState() {
     font: settings.font,
     script: settings.script,
     style: settings.style,
+    translate: settings.translate,
+    transShow: settings.transShow,
+    langs: translator.LANGS,
     colorMode: settings.colorMode,
     modes: MODES,
     synced: sync.anchors.length ? `Synced (${sync.anchors.length} tap${sync.anchors.length > 1 ? 's' : ''})` : 'Not synced',
@@ -521,6 +535,8 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'font': if (FONTS.some((x) => x.id === arg)) setFont(arg); break;
     case 'script': if (arg === 'original' || arg === 'roman') setScript(arg); break;
     case 'style': if (arg === 'leizer' || arg === 'subs') setStyle(arg); break;
+    case 'translate': if (arg === '' || translator.LANGS.some((l) => l[0] === arg)) setTranslate(arg); break;
+    case 'transshow': if (['below', 'only', 'turns'].includes(arg)) setTranslate(undefined, arg); break;
     case 'tap': tap(); break;
     case 'earlier': nudge(-0.5); break;
     case 'later': nudge(0.5); break;
@@ -647,6 +663,16 @@ async function showLyrics(key) {
     if (key !== currentKey || settings.script !== 'roman') return; // song or setting changed meanwhile
     if (romanCache.value) out = { ...out, ...romanCache.value };
   }
+  out.transShow = settings.transShow;
+  shownLines = out.lines;
+  send('lyrics', out);
+  // translation: from the lyrics in their own script, matched to the shown lines by time
+  const to = settings.translate;
+  if (!to) return;
+  const tr = await translator.translateSong(key, lyrics.lines.map((l) => l.text), to).catch((e) => (console.error('translate failed', e.message), null));
+  if (key !== currentKey || settings.translate !== to || !tr || !tr.lines) return;
+  const byTime = new Map(lyrics.lines.map((l, i) => [l.time, tr.lines[i]]));
+  out = { ...out, lines: out.lines.map((l) => ({ ...l, tr: byTime.get(l.time) || null })) };
   shownLines = out.lines;
   send('lyrics', out);
 }
@@ -737,6 +763,7 @@ app.whenReady().then(() => {
   loadSyncStore();
   loadSettings();
   loadPicks();
+  translator.setCacheFile(path.join(app.getPath('userData'), 'translations.json'));
   if (!askTerms()) return app.quit();
   createWindow();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);

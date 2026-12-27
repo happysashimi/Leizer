@@ -33,16 +33,23 @@
     </div>
   </section>
 
-  <section data-menu="lyrics" data-name="Romanisation">
-    <p class="lbl">Japanese, Chinese, Korean and Russian songs</p>
-    <div class="list">
-      <button class="row opt" data-script="original"><span class="k">As written</span><span class="v" lang="ja">夜に駆ける</span></button>
-      <button class="row opt" data-script="roman"><span class="k">Romanised</span><span class="v">Yoru ni kakeru</span></button>
+  <section data-menu="lyrics" data-name="Language">
+    <p class="lbl">Script <span>· Japanese, Chinese, Korean, Russian</span></p>
+    <div class="grid two">
+      <button class="opt" data-script="original">As written <i lang="ja">夜に</i></button>
+      <button class="opt" data-script="roman">Romanised <i>Yoru ni</i></button>
+    </div>
+    <p class="lbl">Translate into</p>
+    <select id="trLang"></select>
+    <div class="grid three" id="trShow">
+      <button class="opt" data-trshow="below">Under it</button>
+      <button class="opt" data-trshow="only">Instead</button>
+      <button class="opt" data-trshow="turns">Take turns</button>
     </div>
     <p class="lbl">Lyrics style</p>
-    <div class="list">
-      <button class="row opt" data-style="leizer"><span class="k">Leizer</span><span class="v">scattered, tilted</span></button>
-      <button class="row opt" data-style="subs"><span class="k">Subtitles</span><span class="v">one line at the bottom</span></button>
+    <div class="grid two">
+      <button class="opt" data-style="leizer">Leizer</button>
+      <button class="opt" data-style="subs">Subtitles</button>
     </div>
   </section>
 

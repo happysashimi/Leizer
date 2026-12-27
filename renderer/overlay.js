@@ -24,6 +24,7 @@ let shownIndex = -1;
 let lastPos = 0;
 let lastLineIndex = -1;            // index of the final sung line
 const MAX_ON_SCREEN = 3;
+let turnTimer = null;               // translation taking turns: when it replaces the line
 let subs = false;                  // subtitles style: one plain line at the bottom instead of Leizer's scattered lines
 const subBox = document.getElementById('subs');
 
@@ -110,15 +111,23 @@ function tick() {
   if (i === shownIndex && !jumped) return;
   if (jumped || i < shownIndex || i > shownIndex + 1) clearAll();
   shownIndex = i;
+  clearTimeout(turnTimer);
   if (i < 0) return;
   const line = lyrics.lines[i];
   if (!line.text) { fadeAll(); return; } // instrumental gap
   const next = lyrics.lines[i + 1];
   const gap = next ? next.time - line.time : 4;
-  if (subs) { showSub(line.text); return; }
+  // translation: under the line, instead of it, or taking turns (the original first, then halfway through, the translation)
+  const tr = line.tr, how = lyrics.transShow;
+  const text = tr && how === 'only' ? tr : line.text;
+  const under = tr && how === 'below' ? tr : null;
+  if (tr && how === 'turns' && gap > 2) {
+    turnTimer = setTimeout(() => { if (shownIndex === i) (subs ? showSub(tr) : showLine(tr, gap / 2)); }, gap * 500);
+  }
+  if (subs) { showSub(text, under); return; }
   if (T.isNote(line.text)) showNote(line.text);
-  else if (i === lastLineIndex) showFinale(line.text, next ? gap : null);
-  else showLine(line.text, gap);
+  else if (i === lastLineIndex) showFinale(text, next ? gap : null);
+  else showLine(text, gap, under);
 }
 requestAnimationFrame(tick);
 
@@ -176,7 +185,7 @@ function makeBox(text, cls, hl, slow) {
 // loose: every word is turned by itself, up to MAX_TILT. Nothing around it is turned as well,
 //        so that's the whole angle you see. Set once here, so words never wobble.
 const MAX_TILT = 3;
-function buildCluster(text, size, { raw = false, gap = 4, loose = false } = {}) {
+function buildCluster(text, size, { raw = false, gap = 4, loose = false, under = null } = {}) {
   const segs = raw
     ? [{ text, kind: 'main', join: 'start', hl: new Set(), slow: new Set() }]
     : T.analyzeLine(text, { bgSet, title: lyrics && lyrics.title, gap });
@@ -246,6 +255,16 @@ function buildCluster(text, size, { raw = false, gap = 4, loose = false } = {}) 
     b.style.left = `${b.offsetLeft - minX}px`;
     b.style.top = `${b.offsetTop - minY}px`;
   });
+  // the translation, smaller, under the whole line; it fades in rather than being typed
+  if (under) {
+    const t = document.createElement('div');
+    t.className = 'box trbox';
+    t.textContent = under;
+    cluster.appendChild(t);
+    t.style.left = `${size * 0.2}px`;
+    t.style.top = `${Math.max(...boxes.map((b) => b.offsetTop + b.offsetHeight)) + size * 0.08}px`;
+    boxes.push(t);
+  }
   const w = Math.max(...boxes.map((b) => b.offsetLeft + b.offsetWidth));
   const h = Math.max(...boxes.map((b) => b.offsetTop + b.offsetHeight));
   cluster.style.width = `${w}px`;
@@ -286,13 +305,13 @@ function typeIn(letters, gap) {
 
 // ---------- the three kinds of line ----------
 
-function showLine(text, gap) {
+function showLine(text, gap, under = null) {
   const live = [...stage.querySelectorAll('.cluster:not(.out)')];
   live.slice(0, Math.max(0, live.length - (MAX_ON_SCREEN - 1))).forEach(fadeOut);
   stage.querySelectorAll('.cluster.note').forEach(fadeOut);
 
   const sung = sungFor(text, gap);
-  const c = buildCluster(text, sized(rand(24, 34)), { gap: sung, loose: true });
+  const c = buildCluster(text, sized(rand(24, 34)), { gap: sung, loose: true, under });
   const { x, y } = zone ? flowSpot(c) : findSpot(c);
   clearSpot(c, x, y);
   reveal(c, x, y);
@@ -641,15 +660,19 @@ function fadeAll() { stage.querySelectorAll('.cluster, .endcard').forEach(fadeOu
 
 // Subtitles: the current line, plain, centred along the bottom. Swaps with a quick fade.
 let subTimer;
-function showSub(text) {
+function showSub(text, under = null) {
   clearTimeout(subTimer);
-  const span = subBox.firstElementChild;
-  if (!subBox.classList.contains('on')) { span.textContent = text; subBox.classList.add('on'); return; }
+  const set = () => {
+    subBox.querySelector('.a').textContent = text;
+    subBox.querySelector('.b').textContent = under || '';
+    subBox.classList.toggle('two', !!under);
+  };
+  if (!subBox.classList.contains('on')) { set(); subBox.classList.add('on'); return; }
   subBox.classList.add('swap');
-  subTimer = setTimeout(() => { span.textContent = text; subBox.classList.remove('swap'); }, 120);
+  subTimer = setTimeout(() => { set(); subBox.classList.remove('swap'); }, 120);
 }
 function hideSub() { clearTimeout(subTimer); subBox.classList.remove('on', 'swap'); }
-function clearAll() { shownIndex = -1; fadeAll(); }
+function clearAll() { shownIndex = -1; clearTimeout(turnTimer); fadeAll(); }
 
 // The note sits bottom-left; if the "lock in" box is there, in the first free corner.
 function placeCaption() {

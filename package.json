@@ -24,6 +24,7 @@
       "sampler-preload.js",
       "lyrics.js",
       "romanize.js",
+      "translate.js",
       "source.js",
       "renderer/**/*",
       "package.json"

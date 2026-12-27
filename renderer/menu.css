@@ -82,7 +82,17 @@ header .x:hover, .deep header .x:hover { background: var(--olive-hi); color: #ff
 .pair .lbl { font-size: 12px; letter-spacing: 0.08em; opacity: 0.7; }
 .pair button { height: 44px; font-size: 15px; letter-spacing: 0.04em; white-space: nowrap; }
 /* the tall Romanisation window: labels over its two lists */
-p.lbl { margin: 8px 0 0; font-size: 12px; letter-spacing: 0.08em; opacity: 0.7; }
+p.lbl { margin: 6px 0 0; font-size: 12px; letter-spacing: 0.08em; opacity: 0.7; }
+p.lbl span { opacity: 0.7; }
+.grid button.opt { height: 40px; font-size: 14px; letter-spacing: 0.04em; white-space: nowrap; }
+.grid button.opt i { font-style: normal; font-weight: 400; opacity: 0.7; margin-left: 6px; text-transform: none; }
+select {
+  height: 40px; padding: 0 calc(var(--sk) + 12px); border: 0; border-radius: 0; outline: none; cursor: pointer;
+  background: var(--olive); color: #fff; font: inherit; font-size: 14px; letter-spacing: 0.04em; text-transform: uppercase;
+  clip-path: polygon(var(--sk) 0, 100% 0, calc(100% - var(--sk)) 100%, 0 100%);
+}
+select:hover { background: var(--olive-hi); }
+select option { background: #111; color: #fff; text-transform: none; }
 .pair button i { font-style: normal; font-weight: 400; opacity: 0.7; margin-left: 6px; text-transform: none; }
 .row { display: flex; align-items: center; gap: 10px; height: 44px; text-align: left; }
 .row .k { font: 400 21px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.02em; }
