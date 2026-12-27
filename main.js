@@ -376,14 +376,14 @@ function hidePanel() {
 
 // ---------- menu windows ----------
 // Colours, Sync and the lyrics search each open in a small window of their own above the panel.
-// Text opens three at once (size across the top; font, and lyrics style with romanisation, under it); those rest as big labels
+// Text opens three at once (size over font, beside a tall romanisation window); those rest as big labels
 // and show their controls while the mouse is on them. Clicking anywhere else closes them all.
 const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
-// a letter that opens several windows, row by row from the top (colour has its own letter, E).
-// Text: size runs across the top, as wide as the two windows under it.
-const GROUPS = { text: [['size'], ['font', 'lyrics']] };
-const TILE = { font: [400, 226], lyrics: [400, 226] }, GAP = 12; // each window fits its contents
-TILE.size = [TILE.font[0] + GAP + TILE.lyrics[0], 170];
+// a letter that opens several windows, column by column from the left (colour has its own letter, E).
+// Text: Size over Font, and beside them Romanisation (which also has the lyrics style), as tall as both.
+const GROUPS = { text: [['size', 'font'], ['lyrics']] };
+const TILE = { size: [400, 186], font: [400, 226] }, GAP = 12; // each window fits its contents
+TILE.lyrics = [380, TILE.size[1] + GAP + TILE.font[1]];
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
 const clamp = (v, lo, hi) => Math.round(Math.min(Math.max(v, lo), hi));
@@ -408,40 +408,40 @@ function closeMenuWindow(win) {
 }
 // where each window goes: a single menu sits above the panel; a group fills a grid above it, ending at
 // the panel's right edge. With no room above (taskbar at the top), they go to the left of the panel.
-function menuSpots(rows) {
+function menuSpots(cols) {
   const p = panel.getBounds();
   const { workArea: wa } = screen.getDisplayMatching(p);
-  const group = rows.flat().length > 1;
+  const group = cols.flat().length > 1;
   const sizeOf = (n) => (group ? TILE[n] : MENU_SIZE[n]);
-  const rowW = rows.map((r) => r.reduce((t, n) => t + sizeOf(n)[0], 0) + GAP * (r.length - 1));
-  const rowH = rows.map((r) => Math.max(...r.map((n) => sizeOf(n)[1])));
-  const totalW = Math.max(...rowW), totalH = rowH.reduce((t, h) => t + h, 0) + GAP * (rows.length - 1);
+  const colW = cols.map((c) => Math.max(...c.map((n) => sizeOf(n)[0])));
+  const colH = cols.map((c) => c.reduce((t, n) => t + sizeOf(n)[1], 0) + GAP * (c.length - 1));
+  const totalW = colW.reduce((t, w) => t + w, 0) + GAP * (cols.length - 1), totalH = Math.max(...colH);
   let x0 = group ? p.x + p.width - totalW : p.x + 16, y0 = p.y - 10 - totalH;
   if (y0 < wa.y) { x0 = p.x - 10 - totalW; y0 = p.y; if (x0 < wa.x) x0 = p.x + p.width + 10; }
   x0 = clamp(x0, wa.x, wa.x + wa.width - totalW);
   y0 = clamp(y0, wa.y, wa.y + wa.height - totalH);
-  // each row lines up on the right, nearest the panel; windows sit on the bottom of their row
+  // columns side by side, each sitting on the bottom (nearest the panel); windows on the right of their column
   const spots = [];
-  let y = y0;
-  rows.forEach((r, i) => {
-    let x = x0 + totalW - rowW[i];
-    for (const name of r) {
+  let x = x0;
+  cols.forEach((c, i) => {
+    let y = y0 + totalH - colH[i];
+    for (const name of c) {
       const [w, h] = sizeOf(name);
-      spots.push({ name, w, h, x, y: y + rowH[i] - h });
-      x += w + GAP;
+      spots.push({ name, w, h, x: x + colW[i] - w, y });
+      y += h + GAP;
     }
-    y += rowH[i] + GAP;
+    x += colW[i] + GAP;
   });
   return spots;
 }
 function openMenu(key) {
-  const rows = GROUPS[key] || (MENU_SIZE[key] ? [[key]] : null);
-  if (!rows || !panel) return;
+  const cols = GROUPS[key] || (MENU_SIZE[key] ? [[key]] : null);
+  if (!cols || !panel) return;
   if (menuKey === key) { closeMenus(); return panel.focus(); } // its letter again: close
   closeMenus();
   menuKey = key;
-  const group = rows.flat().length > 1;
-  for (const spot of menuSpots(rows)) {
+  const group = cols.flat().length > 1;
+  for (const spot of menuSpots(cols)) {
     const win = new BrowserWindow({
       x: spot.x, y: spot.y, width: spot.w, height: spot.h,
       show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
