@@ -22,14 +22,14 @@ body {
 #panel.dragging { cursor: grabbing !important; }
 #title { position: absolute; left: 27px; top: 31px; width: 469px; }
 
-/* a letter lit in the colour type's colour: the title image as a mask over a coloured block */
+/* each LEIZER letter: the white parts of the title as a mask over a block of colour. The cover art
+   (title-base.png) has no white letters, so this is the only edge and nothing peeks out around it. */
 .glow {
-  position: absolute; background: var(--fill); opacity: 0; transition: opacity 0.12s;
-  /* the white parts only (ELIZAH and 0.0.6 stay dark), grown a pixel so no white edge peeks out around the colour */
-  -webkit-mask: url(glow-mask.png) no-repeat; -webkit-mask-size: 469px auto;
+  position: absolute; background: #fff; transition: background-color 0.12s;
+  -webkit-mask: url(title-mask.png) no-repeat; -webkit-mask-size: 469px auto;
 }
-.glow.hover { opacity: 0.5; } /* the mouse on it: half lit */
-.glow.on { opacity: 1; } /* switched on, or its menu is open: fully lit, so a click visibly changes it */
+.glow.hover { background: color-mix(in srgb, var(--fill) 50%, #fff); } /* the mouse on it: half lit */
+.glow.on { background: var(--fill); } /* switched on, or its menu is open: fully lit, so a click visibly changes it */
 
 #disc {
   position: absolute; left: 81px; top: 115px; width: 358px; height: 358px; pointer-events: none;
@@ -49,7 +49,7 @@ body.gay { --fill: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2
   background: var(--fill); -webkit-mask: url(glow-mask.png) 0 0 / 469px auto no-repeat;
 }
 .gay #rainbow { display: block; }
-.gay .glow { display: none; } /* every letter is already lit */
+.gay .glow { display: none; } /* every letter is already lit, by #rainbow */
 .gay #label { background: #ff3b3b; animation: hues 8s linear infinite; }
 @keyframes hues {
   0% { background: #ff3b3b; } 14% { background: #ff9a1f; } 28% { background: #ffe41f; } 43% { background: #3ddc4a; }

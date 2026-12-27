@@ -9,21 +9,26 @@ let moved = false; // letters light only once the mouse really moves over them, 
 
 // letter boxes on the 520x292 cover (from the title art: 7.png scaled by 0.2752, placed at 27,31)
 const TOP = 31, BOTTOM = 193;
+const LETTER_H = 172; // the drawn strip: all of the letters, short of AUDIO VISUALISER
+// x0..x1: the letter's ink, for hovering. cell: the strip of the cover it's drawn in; the strips meet
+// halfway across the gaps, so a letter's soft edge is never cut off.
 const LETTERS = [
-  { key: 'lockin', x0: 29, x1: 95, name: (s) => (s.locked ? 'Stop locking in' : 'Lock in') },
-  { key: 'colours', x0: 111, x1: 179, name: () => 'Colours', menu: true },
-  { key: 'text', x0: 195, x1: 226, name: () => 'Text', menu: true },
-  { key: 'sync', x0: 242, x1: 314, name: () => 'Sync', menu: true },
-  { key: 'toggle', x0: 331, x1: 399, name: (s) => (s.visible ? 'Hide lyrics' : 'Show lyrics') },
-  { key: 'quit', x0: 417, x1: 496, name: () => 'Quit' },
+  { key: 'lockin', x0: 29, x1: 95, cell: [27, 103], name: (s) => (s.locked ? 'Stop locking in' : 'Lock in') },
+  { key: 'colours', x0: 111, x1: 179, cell: [103, 187], name: () => 'Colours', menu: true },
+  { key: 'text', x0: 195, x1: 226, cell: [187, 234], name: () => 'Text', menu: true },
+  { key: 'sync', x0: 242, x1: 314, cell: [234, 322], name: () => 'Sync', menu: true },
+  { key: 'toggle', x0: 331, x1: 399, cell: [322, 408], name: (s) => (s.visible ? 'Hide lyrics' : 'Show lyrics') },
+  { key: 'quit', x0: 417, x1: 496, cell: [408, 497], name: () => 'Quit' },
 ];
 const DISC = { key: 'search', x0: 140, x1: 380, name: () => 'Search lyrics' };
 for (const L of LETTERS) {
-  const box = (el) => Object.assign(el.style, { left: `${L.x0}px`, top: `${TOP}px`, width: `${L.x1 - L.x0}px`, height: `${BOTTOM - TOP}px` });
+  // the letter itself, one shape in one colour (white, or lit): the white letters aren't in the cover art,
+  // so there's no second edge underneath to peek out
   L.glow = document.createElement('div');
   L.glow.className = 'glow';
-  box(L.glow);
-  L.glow.style.webkitMaskPosition = `${27 - L.x0}px ${31 - TOP}px`;
+  const [c0, c1] = L.cell;
+  Object.assign(L.glow.style, { left: `${c0}px`, top: `${TOP}px`, width: `${c1 - c0}px`, height: `${LETTER_H}px` });
+  L.glow.style.webkitMaskPosition = `${27 - c0}px 0px`;
   $('glows').appendChild(L.glow);
 }
 
