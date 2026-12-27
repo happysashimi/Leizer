@@ -77,6 +77,11 @@ header .x:hover, .deep header .x:hover { background: var(--olive-hi); color: #ff
 
 /* rows: name, its value, an arrow */
 .list { display: flex; flex-direction: column; gap: 6px; }
+/* Lyrics style window: a label, then two choices side by side */
+.pair { display: flex; flex-direction: column; gap: 6px; }
+.pair .lbl { font-size: 12px; letter-spacing: 0.08em; opacity: 0.7; }
+.pair button { height: 44px; font-size: 15px; letter-spacing: 0.04em; white-space: nowrap; }
+.pair button i { font-style: normal; font-weight: 400; opacity: 0.7; margin-left: 6px; text-transform: none; }
 .row { display: flex; align-items: center; gap: 10px; height: 44px; text-align: left; }
 .row .k { font: 400 21px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.02em; }
 .row .v { flex: 1; text-align: right; font-size: 14px; text-transform: none; letter-spacing: 0.02em; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
