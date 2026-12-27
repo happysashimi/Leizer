@@ -14,10 +14,11 @@ const translator = require('./translate');
 
 // ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original', style: 'leizer', translate: '', transShow: 'below' };
+let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original', style: 'leizer', translate: '', transShow: 'below',
+  look: null, presets: [] }; // look: your own colours (a gradient); presets: the looks you saved
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
-  if (!MODES.some((m) => m.id === settings.colorMode)) settings.colorMode = 'legacy';
+  if (!MODES.some((m) => m.id === settings.colorMode) && !(settings.colorMode === 'custom' && cleanLook(settings.look))) settings.colorMode = 'legacy';
   settings.textScale = clampScale(settings.textScale);
   if (!FONTS.some((x) => x.id === settings.font)) settings.font = 'serif';
   if (!['original', 'roman'].includes(settings.script)) settings.script = 'original';
@@ -35,8 +36,46 @@ function setColorMode(id, announce = true) {
   settings.colorMode = id;
   saveSettings();
   send('colormode', id);
-  if (announce) toast(`Colours: ${MODES.find((m) => m.id === id).label}`);
+  if (announce) toast(`Colours: ${(MODES.find((m) => m.id === id) || { label: 'your own' }).label}`);
   updateTray();
+}
+// Your own colours: a gradient across each line. { type: 'linear' | 'radial', angle, stops: [{ c: '#rrggbb', p: 0-100 }] }
+const GRADIENTS = [ // ready-made looks
+  ['Leizer', ['#df9235', '#fff1d6']], ['Sunset', ['#ff5f6d', '#ffc371']], ['Ocean', ['#2193b0', '#6dd5ed']],
+  ['Neon', ['#f72585', '#7209b7', '#4cc9f0']], ['Ember', ['#ff4e00', '#ec9f05']], ['Mint', ['#00b09b', '#96c93d']],
+  ['Vapor', ['#ff71ce', '#01cdfe', '#05ffa1']], ['Gold', ['#f7971e', '#ffd200']], ['Frost', ['#ffffff', '#a1c4fd']],
+  ['Mono', ['#ffffff', '#8f8f8f']],
+].map(([name, cs]) => ({ name, look: { type: 'linear', angle: 90, stops: cs.map((c, i) => ({ c, p: Math.round((100 * i) / (cs.length - 1)) })) } }));
+function cleanLook(l) {
+  if (!l || typeof l !== 'object' || !Array.isArray(l.stops)) return null;
+  const stops = l.stops.filter((x) => x && /^#[0-9a-f]{6}$/i.test(x.c) && Number.isFinite(+x.p))
+    .slice(0, 6).map((x) => ({ c: x.c.toLowerCase(), p: Math.min(100, Math.max(0, Math.round(+x.p))) })).sort((a, b) => a.p - b.p);
+  if (stops.length < 1) return null;
+  return { type: l.type === 'radial' ? 'radial' : 'linear', angle: Math.round(((+l.angle || 0) % 360 + 360) % 360), stops };
+}
+let lookSaveTimer = null;
+function setLook(l, announce) {
+  const look = cleanLook(l);
+  if (!look) return;
+  settings.look = look;
+  send('look', look);
+  if (settings.colorMode !== 'custom') setColorMode('custom', announce);
+  else { pushPanel(); }
+  clearTimeout(lookSaveTimer); // dragging a stop sends many changes: save once it settles
+  lookSaveTimer = setTimeout(saveSettings, 400);
+}
+function savePreset() {
+  if (!settings.look) return;
+  const n = settings.presets.length + 1;
+  settings.presets = [...settings.presets, { name: `Mine ${n}`, look: settings.look }].slice(-12);
+  saveSettings();
+  toast('Saved to your colours');
+  pushPanel();
+}
+function deletePreset(i) {
+  settings.presets = settings.presets.filter((_, k) => k !== i);
+  saveSettings();
+  pushPanel();
 }
 function setFont(id) {
   settings.font = id;
@@ -324,6 +363,7 @@ const PANEL_W = 520, PANEL_H = 292; // the cover's size (panel.css)
 let panelLabel = null;
 function labelColor() {
   if (settings.colorMode === 'legacy') return 'legacy';
+  if (settings.colorMode === 'custom' && settings.look) return settings.look.stops[0].c;
   if (settings.colorMode === 'gay') return 'gay';
   const sc = schemeFor(settings.colorMode, screenLook.pal, screenLook.avg);
   return sc ? sc.bar : 'legacy';
@@ -345,6 +385,9 @@ function panelState() {
     translate: settings.translate,
     transShow: settings.transShow,
     langs: translator.LANGS,
+    look: settings.look,
+    presets: settings.presets,
+    gradients: GRADIENTS,
     colorMode: settings.colorMode,
     modes: MODES,
     synced: sync.anchors.length ? `Synced (${sync.anchors.length} tap${sync.anchors.length > 1 ? 's' : ''})` : 'Not synced',
@@ -395,8 +438,8 @@ function hidePanel() {
 const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
 // a letter that opens several windows, column by column from the left (colour has its own letter, E).
 // Text: Size over Font, and beside them Romanisation (which also has the lyrics style), as tall as both.
-const GROUPS = { text: [['size', 'font'], ['lyrics']] };
-const TILE = { size: [400, 186], font: [400, 226] }, GAP = 12; // each window fits its contents
+const GROUPS = { text: [['size', 'font'], ['lyrics']], colours: [['colours'], ['editor']] };
+const TILE = { size: [400, 186], font: [400, 226], colours: [400, 470], editor: [420, 470] }, GAP = 12; // each window fits its contents
 TILE.lyrics = [380, TILE.size[1] + GAP + TILE.font[1]];
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
@@ -531,7 +574,12 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'toggle': toggle(); break;
     case 'textscale': setTextScale(arg, false); break;
     case 'textscale-save': setTextScale(arg, true); toast(`Text size: ${Math.round(settings.textScale * 100)}%`); break;
-    case 'colormode': if (MODES.some((m) => m.id === arg)) setColorMode(arg); break;
+    case 'colormode': if (MODES.some((m) => m.id === arg)) setColorMode(arg); else if (arg === 'custom' && settings.look) setColorMode('custom'); break;
+    case 'look': setLook(arg, false); break;
+    case 'preset': { const p = GRADIENTS[arg] || null; if (p) setLook(p.look, true); break; }
+    case 'mine': { const p = settings.presets[arg]; if (p) setLook(p.look, true); break; }
+    case 'savepreset': savePreset(); break;
+    case 'delpreset': if (Number.isInteger(arg)) deletePreset(arg); break;
     case 'font': if (FONTS.some((x) => x.id === arg)) setFont(arg); break;
     case 'script': if (arg === 'original' || arg === 'roman') setScript(arg); break;
     case 'style': if (arg === 'leizer' || arg === 'subs') setStyle(arg); break;
@@ -767,7 +815,7 @@ app.whenReady().then(() => {
   if (!askTerms()) return app.quit();
   createWindow();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);
-  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); send('textscale', settings.textScale); send('font', settings.font); send('style', settings.style); });
+  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); send('textscale', settings.textScale); send('font', settings.font); send('style', settings.style); send('look', settings.look); });
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
   tray.on('click', togglePanel);
   tray.on('right-click', toggle); // right click hides the lyrics; again brings them back

@@ -54,12 +54,19 @@ window.bridge.on('style', (v) => {
   document.documentElement.classList.toggle('subs', subs);
   clearAll(); // the line that's playing comes back in the new style
 });
+window.bridge.on('look', (l) => { // your own colours: a gradient, as CSS
+  if (!l) return;
+  const stops = l.stops.length === 1 ? [l.stops[0], { ...l.stops[0], p: 100 }] : l.stops;
+  const list = stops.map((x) => `${x.c} ${x.p}%`).join(', ');
+  document.documentElement.style.setProperty('--grad', l.type === 'radial' ? `radial-gradient(circle, ${list})` : `linear-gradient(${l.angle}deg, ${list})`);
+});
 window.bridge.on('zone', (z) => { zone = z; placeCaption(); });
 window.bridge.on('toast', (t) => showCaption(t));
 window.bridge.on('backdrop', (b) => { backdrop = b; updateScheme(); });
 window.bridge.on('colormode', (m) => {
   colorMode = m;
   document.documentElement.classList.toggle('gay', m === 'gay'); // rainbow, all handled in CSS
+  document.documentElement.classList.toggle('custom', m === 'custom'); // your own gradient
   updateScheme();
 });
 
@@ -284,7 +291,22 @@ function reveal(c, x, y) {
   c.cluster.style.left = `${x}px`;
   c.cluster.style.top = `${y}px`;
   for (const b of c.boxes) paint(b, x + b.offsetLeft, y + b.offsetTop, b.offsetWidth, b.offsetHeight);
+  gradify(c.cluster);
   c.cluster.style.visibility = '';
+}
+// your own colours: each letter shows its own slice of one gradient laid over the whole box, so the
+// gradient runs across the line even while the letters type in one by one
+function gradify(root) {
+  for (const box of root.querySelectorAll('.box')) {
+    box.style.setProperty('--bw', `${box.offsetWidth}px`);
+    box.style.setProperty('--bh', `${box.offsetHeight}px`);
+    for (const ch of box.querySelectorAll('.ch')) {
+      let x = 0, y = 0;
+      for (let el = ch; el && el !== box; el = el.offsetParent) { x += el.offsetLeft; y += el.offsetTop; }
+      ch.style.setProperty('--lx', x);
+      ch.style.setProperty('--ly', y);
+    }
+  }
 }
 
 // Type letters in one by one, paced to how long the line is sung for (time until the next line):
@@ -380,6 +402,7 @@ function showSongTitle({ perLetter = 55, hold = 7500 } = {}) {
   }
   card.style.visibility = 'hidden';
   stage.appendChild(card);
+  gradify(card);
 
   // scale the title down until it fits ~80% of the screen width
   const maxW = innerWidth * 0.8;
@@ -663,8 +686,8 @@ let subTimer;
 function showSub(text, under = null) {
   clearTimeout(subTimer);
   const set = () => {
-    subBox.querySelector('.a').textContent = text;
-    subBox.querySelector('.b').textContent = under || '';
+    subBox.querySelector('.a b').textContent = text;
+    subBox.querySelector('.b b').textContent = under || '';
     subBox.classList.toggle('two', !!under);
   };
   if (!subBox.classList.contains('on')) { set(); subBox.classList.add('on'); return; }

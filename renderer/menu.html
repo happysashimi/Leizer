@@ -12,7 +12,27 @@
   <header><h2 id="name"></h2><button class="x" data-act="closemenu" title="Close (Esc)">✕</button></header>
 
   <section data-menu="colours" data-name="Colours">
-    <div id="modes" class="grid two"></div>
+    <p class="lbl">Automatic <span>· follows what's on screen</span></p>
+    <div id="modes" class="grid three"></div>
+    <p class="lbl">Gradients</p>
+    <div id="grads" class="grid three swatches"></div>
+    <p class="lbl">Yours</p>
+    <div id="mine" class="grid three swatches"></div>
+    <p class="note" id="mineNone">Make one in the editor, then save it</p>
+  </section>
+
+  <section data-menu="editor" data-name="Editor">
+    <div class="sample" id="gradSample"><span>Sing it back</span></div>
+    <div id="gbar"><div id="gtrack"></div></div>
+    <p class="note">Click the bar to add a colour · drag one off to remove it</p>
+    <div id="field"></div>
+    <div id="greys"></div>
+    <div class="grid two" id="gtype">
+      <button class="opt" data-gtype="linear">Across</button>
+      <button class="opt" data-gtype="radial">From the middle</button>
+    </div>
+    <div class="line" id="angleRow"><input id="gangle" type="range" min="0" max="355" step="5"><output id="gangleOut">90°</output></div>
+    <button class="big small" id="gsave"><span>Save to your colours</span></button>
   </section>
 
   <section data-menu="size" data-name="Size">

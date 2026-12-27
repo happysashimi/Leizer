@@ -12,7 +12,7 @@ document.title = section.dataset.name;
 document.body.classList.toggle('deep', params.has('deep'));
 
 // resting: just the big label; the mouse on the window brings the controls in, leaving puts the label back
-const LABELS = { size: 'Text size', colours: 'Text colour', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', sync: 'Sync', search: 'Lyrics' };
+const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Editor', sync: 'Sync', search: 'Lyrics' };
 $('idleText').textContent = LABELS[NAME] || section.dataset.name;
 $('name').textContent = LABELS[NAME] || section.dataset.name;
 if (params.has('idle')) {
@@ -83,6 +83,158 @@ function showText(s) {
 }
 size.addEventListener('input', () => { showSize(); act('textscale', size.value / 100); });
 size.addEventListener('change', () => act('textscale-save', size.value / 100));
+
+// ---------- your own colours: presets and the gradient editor ----------
+const gradCss = (l, angle) => {
+  const stops = l.stops.length === 1 ? [l.stops[0], { ...l.stops[0], p: 100 }] : l.stops;
+  const list = stops.map((x) => `${x.c} ${x.p}%`).join(', ');
+  return l.type === 'radial' ? `radial-gradient(circle, ${list})` : `linear-gradient(${angle ?? l.angle}deg, ${list})`;
+};
+const same = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+function swatch(name, look, on, del) {
+  const b = document.createElement('button');
+  b.className = 'swatch';
+  b.style.setProperty('--sw', gradCss(look, 90));
+  b.classList.toggle('on', on);
+  const t = document.createElement('span');
+  t.textContent = name;
+  b.appendChild(t);
+  if (del) {
+    const x = document.createElement('i');
+    x.textContent = '✕';
+    x.title = 'Delete';
+    x.addEventListener('click', (e) => { e.stopPropagation(); del(); });
+    b.appendChild(x);
+  }
+  return b;
+}
+function showPresets(s) {
+  const custom = s.colorMode === 'custom';
+  $('grads').replaceChildren(...s.gradients.map((g, i) => {
+    const b = swatch(g.name, g.look, custom && same(g.look, s.look));
+    b.addEventListener('click', () => act('preset', i));
+    return b;
+  }));
+  $('mine').replaceChildren(...s.presets.map((g, i) => {
+    const b = swatch(g.name, g.look, custom && same(g.look, s.look), () => act('delpreset', i));
+    b.addEventListener('click', () => act('mine', i));
+    return b;
+  }));
+  $('mineNone').style.display = s.presets.length ? 'none' : '';
+}
+
+// the editor: a bar of colour stops (click to add, drag to move, drag off to remove), a colour field for
+// the picked stop, across or from the middle, and an angle
+let look = null, picked = 0, dragging = false, sendQueued = false;
+function sendLook() { // at most once a frame while dragging
+  if (sendQueued) return;
+  sendQueued = true;
+  requestAnimationFrame(() => { sendQueued = false; act('look', look); });
+}
+function showEditor(s) {
+  if (dragging) return;
+  const next = s.look || (s.gradients && s.gradients[0].look);
+  if (!next || same(next, look)) return;
+  look = JSON.parse(JSON.stringify(next));
+  picked = Math.min(picked, look.stops.length - 1);
+  drawEditor();
+}
+function drawEditor() {
+  if (!look) return;
+  $('gtrack').style.background = gradCss({ ...look, type: 'linear' }, 90);
+  $('gradSample').style.setProperty('--grad', gradCss(look));
+  $('gbar').querySelectorAll('.gstop').forEach((x) => x.remove());
+  look.stops.forEach((st, i) => {
+    const h = document.createElement('div');
+    h.className = 'gstop' + (i === picked ? ' on' : '');
+    h.style.left = `${st.p}%`;
+    h.style.setProperty('--c', st.c);
+    h.dataset.i = i;
+    $('gbar').appendChild(h);
+  });
+  document.querySelectorAll('[data-gtype]').forEach((b) => b.classList.toggle('on', b.dataset.gtype === look.type));
+  $('angleRow').style.visibility = look.type === 'linear' ? '' : 'hidden';
+  $('gangle').value = look.angle;
+  $('gangleOut').textContent = `${look.angle}°`;
+}
+const hex = (r, g, b) => '#' + [r, g, b].map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
+const rgbOf = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+function colourAt(p) { // the bar's colour at p%, for a new stop
+  const st = look.stops;
+  if (p <= st[0].p) return st[0].c;
+  if (p >= st[st.length - 1].p) return st[st.length - 1].c;
+  const k = st.findIndex((x) => x.p >= p);
+  const a = st[k - 1], b = st[k], t = (p - a.p) / Math.max(1, b.p - a.p);
+  const A = rgbOf(a.c), B = rgbOf(b.c);
+  return hex(...A.map((v, j) => v + (B[j] - v) * t));
+}
+function hslHex(h, s, l) {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return hex(f(0) * 255, f(8) * 255, f(4) * 255);
+}
+if (NAME === 'editor') {
+  const bar = $('gbar');
+  const pAt = (e) => { const r = $('gtrack').getBoundingClientRect(); return Math.round(Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100))); };
+  bar.addEventListener('pointerdown', (e) => {
+    if (!look) return;
+    let i = e.target.classList.contains('gstop') ? +e.target.dataset.i : -1;
+    if (i < 0) { // the bare bar: a new stop there, in the colour already there
+      if (look.stops.length >= 6) return;
+      const p = pAt(e);
+      look.stops.push({ c: colourAt(p), p });
+      look.stops.sort((a, b) => a.p - b.p);
+      i = look.stops.findIndex((x) => x.p === p);
+    }
+    picked = i;
+    dragging = true;
+    bar.setPointerCapture(e.pointerId);
+    const st = look.stops[i];
+    const move = (ev) => {
+      const off = Math.abs(ev.clientY - $('gtrack').getBoundingClientRect().top - 13) > 45 && look.stops.length > 1;
+      st.p = pAt(ev);
+      st.gone = off;
+      look.stops.sort((a, b) => a.p - b.p);
+      picked = look.stops.indexOf(st);
+      drawEditor();
+      bar.querySelector(`.gstop[data-i="${picked}"]`)?.classList.toggle('gone', off);
+      sendLook();
+    };
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      dragging = false;
+      if (st.gone) { look.stops = look.stops.filter((x) => x !== st); picked = 0; }
+      delete st.gone;
+      drawEditor();
+      act('look', look);
+    };
+    addEventListener('pointermove', move); // the whole window, so dragging off the bar is still followed
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    drawEditor();
+    sendLook();
+  });
+  // the colour field: across, every hue; down, from white through the full colour to black. Greys underneath.
+  const pick = (el, at) => (e) => {
+    if (!look) return;
+    const r = el.getBoundingClientRect();
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    look.stops[picked].c = at(x, y);
+    drawEditor();
+    sendLook();
+  };
+  for (const [el, at] of [[$('field'), (x, y) => hslHex(x * 360, 1, 1 - y)], [$('greys'), (x) => hslHex(0, 0, x)]]) {
+    const f = pick(el, at);
+    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); dragging = true; f(e); });
+    el.addEventListener('pointermove', (e) => { if (e.buttons & 1) f(e); });
+    el.addEventListener('pointerup', () => { dragging = false; act('look', look); });
+  }
+  document.querySelectorAll('[data-gtype]').forEach((b) => b.addEventListener('click', () => { look.type = b.dataset.gtype; drawEditor(); act('look', look); }));
+  $('gangle').addEventListener('input', () => { look.angle = +$('gangle').value; drawEditor(); sendLook(); });
+  $('gsave').addEventListener('click', () => { act('look', look); act('savepreset'); });
+}
 
 // ---------- the record: search for lyrics ----------
 const q = $('q');
@@ -169,6 +321,8 @@ window.bridge.on('panel', (s) => {
     btn.addEventListener('click', () => act('colormode', m.id));
     return btn;
   }));
+  if (NAME === 'colours') showPresets(s);
+  if (NAME === 'editor') showEditor(s);
   $('synced').textContent = s.synced;
   if (NAME === 'search') showSearch(s);
   slant();

@@ -92,6 +92,44 @@ select {
   clip-path: polygon(var(--sk) 0, 100% 0, calc(100% - var(--sk)) 100%, 0 100%);
 }
 select:hover { background: var(--olive-hi); }
+
+/* colour presets: each a slanted block of its own gradient */
+.swatches { gap: 6px; }
+button.swatch {
+  position: relative; height: 34px; padding: 0 6px; background: var(--sw); color: #fff; font-size: 12px; letter-spacing: 0.05em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.5);
+}
+button.swatch:hover { background: var(--sw); filter: brightness(1.12); }
+button.swatch.on, button.swatch.on:hover { background: var(--sw); box-shadow: inset 0 0 0 3px #fff; }
+button.swatch i { position: absolute; right: calc(var(--sk) + 2px); top: 2px; font-style: normal; font-size: 10px; display: none; }
+button.swatch:hover i { display: block; }
+#modes button { height: 34px; font-size: 12px; }
+
+/* the gradient editor */
+#gradSample { flex: none; height: 64px; }
+#gradSample span {
+  font: 400 34px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.03em; text-transform: uppercase;
+  background-image: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+#gbar { position: relative; height: 26px; margin: 4px 8px 0; cursor: copy; touch-action: none; }
+#gtrack { position: absolute; inset: 4px 0; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.15); }
+.gstop {
+  position: absolute; top: 0; width: 16px; height: 26px; margin-left: -8px; background: var(--c); cursor: grab;
+  box-shadow: 0 0 0 2px #111, 0 0 0 4px #777;
+}
+.gstop.on { box-shadow: 0 0 0 2px #111, 0 0 0 4px #fff; z-index: 1; }
+.gstop.gone { opacity: 0.25; }
+#field {
+  height: 74px; cursor: crosshair; touch-action: none;
+  background: linear-gradient(to bottom, #fff, rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, 0) 50%, #000),
+    linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+#greys { height: 16px; margin-top: -4px; cursor: crosshair; touch-action: none; background: linear-gradient(to right, #000, #fff); }
+#gtype button { height: 34px; font-size: 13px; }
+#angleRow { gap: 12px; }
+#angleRow output { width: 46px; text-align: right; font-size: 14px; }
+.big.small { height: 44px; }
+.big.small span { font-size: 18px; }
 select option { background: #111; color: #fff; text-transform: none; }
 .pair button i { font-style: normal; font-weight: 400; opacity: 0.7; margin-left: 6px; text-transform: none; }
 .row { display: flex; align-items: center; gap: 10px; height: 44px; text-align: left; }
