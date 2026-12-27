@@ -207,11 +207,17 @@ const KO_WORD = /^(?:(?:kk|tt|pp|ss|jj|ch|[gkndtrlmbpsjh])?(?:yae|yeo|wae|ae|ya|
 // words that give English away (and that none of the three languages above would write)
 const ENGLISH = new Set('the and my your it is that in of on for with all be we what this love dont cant im its just can know baby never like are was when but if they she will feel heart tonight want need wanna gonna am were been there their our yang dan tak aku kau kamu ini ada apa akan saja juga bila bisa sudah hanya lagi jangan cinta hati untuk dengan'.split(' ')); // and Indonesian / Malay, which looks a lot like romaji
 
+// laughs and singalong sounds (hahaha, nanana, ohoh): they spell fine in romaji but aren't Japanese, so they
+// never count as evidence and stay as written
+const FILLER = /^(ha|he|hi|ho|fu|hu|na|ya|yo|wo|la|da|oh|ah|uh|oo|aa|mm)\1+$/;
+
 // which language a line's words could all be written in: 'ja', 'zh', 'ko' or null (English, Spanish...).
 // Short lines ("no no no", "oh") say nothing either way.
 function lineKind(text) {
-  const words = plain(text || '').replace(/[’']/g, '').match(/[a-z]+/g) || [];
-  if (words.length < 3 || words.some((w) => ENGLISH.has(w))) return null;
+  const all = plain(text || '').replace(/[’']/g, '').match(/[a-z]+/g) || [];
+  const words = all.filter((w) => !FILLER.test(w)); // the laughs make up the line's length, but aren't evidence
+  if (all.length < 3 || new Set(words).size < 2) return null; // short, or "ha ha ha": one sound over and over
+  if (words.some((w) => ENGLISH.has(w))) return null;
   const share = (re) => words.filter((w) => re.test(w)).length / words.length;
   const ja = share(JA_WORD), zh = share(ZH_WORD), ko = share(KO_WORD);
   if (ja === 1) return 'ja'; // checked first: Japanese is the commonest by far, and all three overlap
@@ -264,7 +270,7 @@ function romajiLineToKana(text) {
   let out = '', lastJa = false;
   for (const p of parts) {
     if (!/[A-Za-z]/.test(p)) { out += lastJa ? p.replace(/^ +| +$/g, '').replace(/,\s*/g, '、') : p; if (p.trim()) lastJa = false; continue; }
-    const kana = PARTICLE[p.toLowerCase()] || wordToKana(p);
+    const kana = FILLER.test(p.toLowerCase()) ? null : PARTICLE[p.toLowerCase()] || wordToKana(p);
     if (kana) { out = out.replace(/ +$/, (sp) => (lastJa || !out ? '' : sp)); out += kana; lastJa = true; }
     else { if (lastJa) out += ' '; out += p; lastJa = false; }
   }
