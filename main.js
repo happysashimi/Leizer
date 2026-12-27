@@ -88,8 +88,14 @@ function setColorMode(id, announce = true) {
 }
 // Your own colours: a gradient across each line. { type: 'linear' | 'radial', angle, stops: [{ c: '#rrggbb', p: 0-100 }] }
 const GRADIENTS = [ // ready-made looks
-  ['Leizer', ['#df9235', '#fff1d6']], ['Redline', ['#c40000', '#ff2e2e', '#ffb3b3']],
-].map(([name, cs]) => ({ name, look: { type: 'linear', angle: 90, stops: cs.map((c, i) => ({ c, p: Math.round((100 * i) / (cs.length - 1)) })) } }));
+  ['Leizer', ['#df9235', '#fff1d6']],
+  ['Redline', ['#dc0000', ['#560000', 50], '#000000']],
+  ['Unity', ['#fddfac', '#3a2306']],
+  ['Tidal wave', ['#06b7f7', ['#b7b607', 60], '#cbae00']],
+].map(([name, cs]) => ({ // a colour on its own is spread evenly; [colour, position] sits where it says
+  name,
+  look: { type: 'linear', angle: 90, stops: cs.map((c, i) => (Array.isArray(c) ? { c: c[0], p: c[1] } : { c, p: Math.round((100 * i) / (cs.length - 1)) })) },
+}));
 function cleanLook(l) {
   if (!l || typeof l !== 'object' || !Array.isArray(l.stops)) return null;
   const stops = l.stops.filter((x) => x && /^#[0-9a-f]{6}$/i.test(x.c) && Number.isFinite(+x.p))
