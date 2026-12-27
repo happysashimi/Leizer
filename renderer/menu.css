@@ -126,6 +126,7 @@ button.swatch:hover i { display: block; }
 }
 #greys { height: 16px; margin-top: -4px; cursor: crosshair; touch-action: none; background: linear-gradient(to right, #000, #fff); }
 #gtype button { height: 34px; font-size: 13px; }
+#screens button, #boundsBtn, #boundsClear { height: 40px; font-size: 14px; letter-spacing: 0.04em; }
 #angleRow { gap: 12px; }
 #angleRow output { width: 46px; text-align: right; font-size: 14px; }
 .big.small { height: 44px; }

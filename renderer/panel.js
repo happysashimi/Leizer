@@ -13,7 +13,7 @@ const LETTER_H = 172; // the drawn strip: all of the letters, short of AUDIO VIS
 // x0..x1: the letter's ink, for hovering. cell: the strip of the cover it's drawn in; the strips meet
 // halfway across the gaps, so a letter's soft edge is never cut off.
 const LETTERS = [
-  { key: 'lockin', x0: 29, x1: 95, cell: [27, 103], name: (s) => (s.locked ? 'Stop locking in' : 'Lock in') },
+  { key: 'lockin', x0: 29, x1: 95, cell: [27, 103], name: () => 'Lock in & screen', menu: true },
   { key: 'colours', x0: 111, x1: 179, cell: [103, 187], name: () => 'Colours', menu: true },
   { key: 'text', x0: 195, x1: 226, cell: [187, 234], name: () => 'Text', menu: true },
   { key: 'sync', x0: 242, x1: 314, cell: [234, 322], name: () => 'Sync', menu: true },

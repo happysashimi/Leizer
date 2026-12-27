@@ -1,5 +1,11 @@
 // "Lock in": drag a box over what you're reading. Lyrics then flow around it.
 const sel = document.getElementById('sel');
+// ?mode=bounds: drawing the area lyrics stay inside, rather than a box they go around
+if (new URLSearchParams(location.search).get('mode') === 'bounds') {
+  document.querySelector('#hint .tab').textContent = 'Keep inside';
+  document.querySelector('#hint p').textContent = 'Drag the area lyrics may use';
+  document.querySelector('#hint small').textContent = 'They stay inside it · Esc or right-click to cancel';
+}
 const MIN = 40; // smaller than this is a stray click: let them try again
 let from = null;
 

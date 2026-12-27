@@ -15,7 +15,8 @@ const translator = require('./translate');
 // ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original', style: 'leizer', translate: '', transShow: 'below',
-  look: null, presets: [] }; // look: your own colours (a gradient); presets: the looks you saved
+  look: null, presets: [],
+  screen: 'primary', position: 'anywhere', bounds: null }; // where lyrics go: which screen, which part, inside which box // look: your own colours (a gradient); presets: the looks you saved
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
   if (!MODES.some((m) => m.id === settings.colorMode) && !(settings.colorMode === 'custom' && cleanLook(settings.look))) settings.colorMode = 'legacy';
@@ -236,7 +237,7 @@ function grabFrame() {
   return (grabbing ||= grabOnce().finally(() => { grabbing = null; }));
 }
 async function grabOnce() {
-  const id = String(screen.getPrimaryDisplay().id);
+  const id = String(targetDisplay().id);
   if (!sampler || sampler.win.isDestroyed() || sampler.displayId !== id) await startSampler(id); // first time, or the main screen changed
   if (!sampler) return null;
   const f = await new Promise((resolve) => {
@@ -281,8 +282,69 @@ async function sampleScreen() {
 
 // ---------- window / IPC ----------
 
+// The screen the lyrics are on: the main screen, or the one you picked (if it's still plugged in).
+// "Every screen" puts copies on all the others too (extras); lock in and colours go by this one.
+function targetDisplay() {
+  const all = screen.getAllDisplays();
+  return all.find((d) => String(d.id) === settings.screen) || screen.getPrimaryDisplay();
+}
+let extras = []; // overlays on the other screens, for "every screen"
+function makeOverlay(bounds) {
+  const w = new BrowserWindow({
+    ...bounds,
+    transparent: true, frame: false, resizable: false, movable: false, focusable: false,
+    skipTaskbar: true, hasShadow: false, alwaysOnTop: true, show: visible,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  w.setAlwaysOnTop(true, 'screen-saver');
+  w.setIgnoreMouseEvents(true);
+  w.webContents.on('did-finish-load', () => initOverlay(w));
+  w.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  return w;
+}
+// everything a freshly loaded overlay needs to catch up
+let lastOut = null; // the lyrics as last sent
+function initOverlay(w) {
+  const to = (c, d) => { if (!w.isDestroyed()) w.webContents.send(c, d); };
+  to('colormode', settings.colorMode); to('textscale', settings.textScale); to('font', settings.font);
+  to('style', settings.style); to('look', settings.look); to('place', placeInfo());
+  if (w !== win) { to('media', media); to('sync', { scale: sync.scale, shift: sync.shift }); to('lyrics', lastOut); }
+}
+function placeInfo() { return { position: settings.position, bounds: settings.bounds }; }
+function layoutOverlays() {
+  if (!win || win.isDestroyed()) return;
+  const main = targetDisplay();
+  const near = (a, b) => Math.abs(a - b) <= 2; // display scaling can round a pixel either way
+  const have = win.getBounds(), want = main.bounds;
+  if (!(near(want.x, have.x) && near(want.y, have.y) && near(want.width, have.width) && near(want.height, have.height))) {
+    win.setBounds(want);
+    if (lockWin) lockWin.close();  // a box half drawn on the old screen
+    if (zone) setZone(null);       // a box drawn on the old screen no longer marks the same spot
+  }
+  for (const w of extras.splice(0)) if (!w.isDestroyed()) w.destroy();
+  if (settings.screen === 'all') for (const d of screen.getAllDisplays()) if (d.id !== main.id) extras.push(makeOverlay(d.bounds));
+}
+function setScreen(v) {
+  settings.screen = v;
+  saveSettings();
+  layoutOverlays();
+  toast(v === 'all' ? 'Lyrics on every screen' : v === 'primary' ? 'Lyrics on the main screen' : 'Lyrics on the screen you picked');
+  updateTray();
+}
+function setPlace(position, bounds) {
+  if (position !== undefined) settings.position = position;
+  if (bounds !== undefined) settings.bounds = bounds;
+  saveSettings();
+  send('place', placeInfo());
+  updateTray();
+}
+function displaysInfo() {
+  const prim = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, i) => ({ id: String(d.id), label: `Screen ${i + 1}${d.id === prim ? ' (main)' : ''} · ${Math.floor(d.size.width * d.scaleFactor + 0.01)}×${Math.floor(d.size.height * d.scaleFactor + 0.01)}` }));
+}
+
 function createWindow() {
-  const { bounds } = screen.getPrimaryDisplay();
+  const { bounds } = targetDisplay();
   win = new BrowserWindow({
     ...bounds,
     transparent: true,
@@ -305,11 +367,13 @@ function createWindow() {
 let zone = null;    // { x, y, w, h } on the primary display
 let lockWin = null; // the drawing screen, while it's open
 
-function lockIn() {
-  if (zone) return setZone(null);
+let lockMode = 'zone'; // what the drawing screen is for: a box to go around (zone), or an area to stay inside (bounds)
+function lockIn(mode = 'zone') {
+  if (mode === 'zone' && zone) return setZone(null);
   if (lockWin) return lockWin.focus();
+  lockMode = mode;
   lockWin = new BrowserWindow({
-    ...screen.getPrimaryDisplay().bounds, // same area as the overlay, so the coordinates match
+    ...targetDisplay().bounds, // same area as the overlay, so the coordinates match
     show: false,
     transparent: true,
     frame: false,
@@ -323,7 +387,7 @@ function lockIn() {
   lockWin.setAlwaysOnTop(true, 'screen-saver');
   lockWin.once('ready-to-show', () => { lockWin.show(); lockWin.focus(); });
   lockWin.on('closed', () => { lockWin = null; });
-  lockWin.loadFile(path.join(__dirname, 'renderer', 'lockin.html'));
+  lockWin.loadFile(path.join(__dirname, 'renderer', 'lockin.html'), { query: { mode } });
 }
 function setZone(rect) {
   zone = rect;
@@ -336,20 +400,17 @@ function setZone(rect) {
 let fitTimer = null;
 function fitToScreen() {
   clearTimeout(fitTimer);
-  fitTimer = setTimeout(() => { // Windows sends several changes in a row; act once they settle
-    if (!win || win.isDestroyed()) return;
-    const want = screen.getPrimaryDisplay().bounds, have = win.getBounds();
-    const near = (a, b) => Math.abs(a - b) <= 2; // display scaling can round a pixel either way
-    if (near(want.x, have.x) && near(want.y, have.y) && near(want.width, have.width) && near(want.height, have.height)) return;
-    win.setBounds(want);
-    if (lockWin) lockWin.close();  // a box half drawn on the old screen
-    if (zone) setZone(null);       // a box drawn on the old screen no longer marks the same spot
-  }, 500);
+  fitTimer = setTimeout(() => { layoutOverlays(); pushPanel(); }, 500); // Windows sends several changes in a row; act once they settle
 }
 ipcMain.on('lockin', (e, rect) => {
   if (!lockWin || e.sender !== lockWin.webContents) return;
   lockWin.close();
-  if (rect) setZone(rect);
+  if (!rect) return;
+  if (lockMode === 'bounds') { // kept as parts of the screen, so it survives a change of resolution
+    const { width: W, height: H } = targetDisplay().bounds;
+    setPlace(undefined, { x: rect.x / W, y: rect.y / H, w: rect.w / W, h: rect.h / H });
+    toast('Lyrics stay inside your area');
+  } else setZone(rect);
 });
 
 // ---------- tray panel ----------
@@ -388,6 +449,10 @@ function panelState() {
     look: settings.look,
     presets: settings.presets,
     gradients: GRADIENTS,
+    screen: settings.screen,
+    displays: displaysInfo(),
+    position: settings.position,
+    hasBounds: !!settings.bounds,
     colorMode: settings.colorMode,
     modes: MODES,
     synced: sync.anchors.length ? `Synced (${sync.anchors.length} tap${sync.anchors.length > 1 ? 's' : ''})` : 'Not synced',
@@ -438,8 +503,8 @@ function hidePanel() {
 const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
 // a letter that opens several windows, column by column from the left (colour has its own letter, E).
 // Text: Size over Font, and beside them Romanisation (which also has the lyrics style), as tall as both.
-const GROUPS = { text: [['size', 'font'], ['lyrics']], colours: [['colours'], ['editor']] };
-const TILE = { size: [400, 186], font: [400, 226], colours: [400, 470], editor: [420, 470] }, GAP = 12; // each window fits its contents
+const GROUPS = { text: [['size', 'font'], ['lyrics']], colours: [['colours'], ['editor']], lockin: [['lockin', 'screen'], ['place']] };
+const TILE = { size: [400, 186], font: [400, 226], colours: [400, 470], editor: [420, 470], lockin: [380, 176], screen: [380, 236], place: [380, 424] }, GAP = 12; // each window fits its contents
 TILE.lyrics = [380, TILE.size[1] + GAP + TILE.font[1]];
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
@@ -590,6 +655,10 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'later': nudge(0.5); break;
     case 'reset': resetSync(); break;
     case 'lockin': hidePanel(); lockIn(); break;
+    case 'drawbounds': hidePanel(); lockIn('bounds'); break;
+    case 'clearbounds': setPlace(undefined, null); toast('Lyrics can use the whole screen'); break;
+    case 'screen': if (arg === 'primary' || arg === 'all' || screen.getAllDisplays().some((d) => String(d.id) === arg)) setScreen(arg); break;
+    case 'position': if (['anywhere', 'centre', 'upper', 'lower'].includes(arg)) setPlace(arg); break;
     case 'folder': hidePanel(); fs.mkdirSync(LYRICS_DIR(), { recursive: true }); shell.openPath(LYRICS_DIR()); break;
     case 'startup': if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: !!arg }); updateTray(); } break;
     case 'search': searchFromPanel(arg, e.sender); break;
@@ -640,6 +709,8 @@ async function usePick(id) {
 
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
+  if (channel === 'zone' || channel === 'toast') return; // lock in and notes: the lyrics' own screen only
+  for (const w of extras) if (!w.isDestroyed()) w.webContents.send(channel, data);
 }
 function toast(text) { send('toast', text); }
 
@@ -681,6 +752,7 @@ async function onBridgeLine(line) {
   currentKey = key;
   lyrics = null;
   shownLines = null;
+  lastOut = null;
   send('lyrics', null); // clear while loading
   sync = (key && syncStore[key]) || { scale: 1, shift: 0, anchors: [] };
   send('sync', { scale: sync.scale, shift: sync.shift });
@@ -713,6 +785,7 @@ async function showLyrics(key) {
   }
   out.transShow = settings.transShow;
   shownLines = out.lines;
+  lastOut = out;
   send('lyrics', out);
   // translation: from the lyrics in their own script, matched to the shown lines by time
   const to = settings.translate;
@@ -722,6 +795,7 @@ async function showLyrics(key) {
   const byTime = new Map(lyrics.lines.map((l, i) => [l.time, tr.lines[i]]));
   out = { ...out, lines: out.lines.map((l) => ({ ...l, tr: byTime.get(l.time) || null })) };
   shownLines = out.lines;
+  lastOut = out;
   send('lyrics', out);
 }
 
@@ -734,7 +808,7 @@ function updateTray(status = tray?._status || 'Waiting for music…') {
 
 function toggle() {
   visible = !visible;
-  visible ? win.showInactive() : win.hide();
+  for (const w of [win, ...extras]) if (!w.isDestroyed()) (visible ? w.showInactive() : w.hide());
   updateTray();
 }
 
@@ -815,7 +889,8 @@ app.whenReady().then(() => {
   if (!askTerms()) return app.quit();
   createWindow();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);
-  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); send('textscale', settings.textScale); send('font', settings.font); send('style', settings.style); send('look', settings.look); });
+  win.webContents.on('did-finish-load', () => initOverlay(win));
+  layoutOverlays();
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
   tray.on('click', togglePanel);
   tray.on('right-click', toggle); // right click hides the lyrics; again brings them back

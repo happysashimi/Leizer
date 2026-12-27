@@ -24,6 +24,7 @@ let shownIndex = -1;
 let lastPos = 0;
 let lastLineIndex = -1;            // index of the final sung line
 const MAX_ON_SCREEN = 3;
+let place = { position: 'anywhere', bounds: null }; // which part of the screen lines may use
 let turnTimer = null;               // translation taking turns: when it replaces the line
 let subs = false;                  // subtitles style: one plain line at the bottom instead of Leizer's scattered lines
 const subBox = document.getElementById('subs');
@@ -60,6 +61,7 @@ window.bridge.on('look', (l) => { // your own colours: a gradient, as CSS
   const list = stops.map((x) => `${x.c} ${x.p}%`).join(', ');
   document.documentElement.style.setProperty('--grad', l.type === 'radial' ? `radial-gradient(circle, ${list})` : `linear-gradient(${l.angle}deg, ${list})`);
 });
+window.bridge.on('place', (p) => { place = p || place; });
 window.bridge.on('zone', (z) => { zone = z; placeCaption(); });
 window.bridge.on('toast', (t) => showCaption(t));
 window.bridge.on('backdrop', (b) => { backdrop = b; updateScheme(); });
@@ -596,16 +598,33 @@ function settle(c) {
 // ---------- placement & background ----------
 
 // random spot that doesn't overlap what's on screen; wide lines may run off the right edge
+// the part of the screen lines may land in: all of it, the centre, the upper or lower third,
+// and inside your drawn area if there is one
+function lineArea() {
+  const W = innerWidth, H = innerHeight;
+  let a = { x0: W * 0.05, x1: W * 0.95, y0: H * 0.07, y1: H * 0.88 };
+  if (place.position === 'centre') a = { x0: W * 0.15, x1: W * 0.85, y0: H * 0.3, y1: H * 0.72 };
+  if (place.position === 'upper') a = { ...a, y0: H * 0.05, y1: H * 0.38 };
+  if (place.position === 'lower') a = { ...a, y0: H * 0.6, y1: H * 0.92 };
+  const b = place.bounds;
+  if (b) {
+    const box = { x0: b.x * W, x1: (b.x + b.w) * W, y0: b.y * H, y1: (b.y + b.h) * H };
+    const both = { x0: Math.max(a.x0, box.x0), x1: Math.min(a.x1, box.x1), y0: Math.max(a.y0, box.y0), y1: Math.min(a.y1, box.y1) };
+    a = both.x1 - both.x0 > 80 && both.y1 - both.y0 > 40 ? both : box; // the two don't overlap: your area wins
+  }
+  return a;
+}
 function findSpot(c) {
   const W = innerWidth, H = innerHeight;
+  const A = lineArea();
   // fading clusters count too: they're still visible for a moment
   const others = [...stage.querySelectorAll('.cluster, .endcard')]
     .filter((o) => o !== c.cluster)
     .map((o) => o.getBoundingClientRect());
   let best = null, bestOverlap = Infinity;
   for (let t = 0; t < 150; t++) {
-    const x = rand(W * 0.05, Math.max(W * 0.05, W * 0.95 - c.w));
-    const y = rand(H * 0.07, Math.max(H * 0.07, H * 0.88 - c.h));
+    const x = rand(A.x0, Math.max(A.x0, Math.min(A.x1, W) - c.w));
+    const y = rand(A.y0, Math.max(A.y0, Math.min(A.y1, H) - c.h));
     let overlap = 0;
     for (const r of others) {
       const ox = Math.max(0, Math.min(x + c.w, r.right + 30) - Math.max(x, r.left - 30));

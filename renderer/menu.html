@@ -80,6 +80,30 @@
     </div>
   </section>
 
+  <section data-menu="lockin" data-name="Lock in">
+    <button class="big small" id="lockBtn" data-act="lockin"><span>Draw a box</span></button>
+    <p class="note" id="lockNote">Lyrics go around what you're reading</p>
+  </section>
+
+  <section data-menu="screen" data-name="Screen">
+    <div class="list" id="screens"></div>
+    <p class="note" id="oneScreen">Only one screen is plugged in</p>
+  </section>
+
+  <section data-menu="place" data-name="Position">
+    <p class="lbl">Where lines land</p>
+    <div class="grid two">
+      <button class="opt" data-position="anywhere">Anywhere</button>
+      <button class="opt" data-position="centre">Centre</button>
+      <button class="opt" data-position="upper">Upper third</button>
+      <button class="opt" data-position="lower">Lower third</button>
+    </div>
+    <p class="lbl">Keep inside an area</p>
+    <button class="opt" id="boundsBtn" data-act="drawbounds">Draw an area</button>
+    <button class="opt" id="boundsClear" data-act="clearbounds">Use the whole screen</button>
+    <p class="note">Subtitles always sit at the bottom</p>
+  </section>
+
   <section data-menu="sync" data-name="Sync">
     <button id="tapBtn" class="big" data-act="tap"><span>Sync</span><small>press when you hear a line start</small></button>
     <div class="line">

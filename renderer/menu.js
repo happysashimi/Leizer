@@ -12,7 +12,7 @@ document.title = section.dataset.name;
 document.body.classList.toggle('deep', params.has('deep'));
 
 // resting: just the big label; the mouse on the window brings the controls in, leaving puts the label back
-const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Editor', sync: 'Sync', search: 'Lyrics' };
+const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Editor', lockin: 'Lock in', screen: 'Screen', place: 'Position', sync: 'Sync', search: 'Lyrics' };
 $('idleText').textContent = LABELS[NAME] || section.dataset.name;
 $('name').textContent = LABELS[NAME] || section.dataset.name;
 if (params.has('idle')) {
@@ -29,6 +29,7 @@ let state = null;
 document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
 document.querySelectorAll('[data-script]').forEach((b) => b.addEventListener('click', () => act('script', b.dataset.script)));
 document.querySelectorAll('[data-style]').forEach((b) => b.addEventListener('click', () => act('style', b.dataset.style)));
+document.querySelectorAll('[data-position]').forEach((b) => b.addEventListener('click', () => act('position', b.dataset.position)));
 document.querySelectorAll('[data-trshow]').forEach((b) => b.addEventListener('click', () => act('transshow', b.dataset.trshow)));
 $('trLang').addEventListener('change', () => act('translate', $('trLang').value));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
@@ -322,6 +323,27 @@ window.bridge.on('panel', (s) => {
     return btn;
   }));
   if (NAME === 'colours') showPresets(s);
+  if (NAME === 'lockin') {
+    $('lockBtn').firstElementChild.textContent = s.locked ? 'Stop locking in' : 'Draw a box';
+    $('lockNote').textContent = s.locked ? 'Lyrics are going around your box' : "Lyrics go around what you're reading";
+  }
+  if (NAME === 'screen') {
+    const opts = [['primary', 'Main screen'], ['all', 'Every screen'], ...(s.displays.length > 1 ? s.displays.map((d) => [d.id, d.label]) : [])];
+    $('screens').replaceChildren(...opts.map(([id, label]) => {
+      const b = document.createElement('button');
+      b.className = 'opt';
+      b.textContent = label;
+      b.classList.toggle('on', s.screen === id);
+      b.addEventListener('click', () => act('screen', id));
+      return b;
+    }));
+    $('oneScreen').style.display = s.displays.length > 1 ? 'none' : '';
+  }
+  if (NAME === 'place') {
+    document.querySelectorAll('[data-position]').forEach((b) => b.classList.toggle('on', b.dataset.position === s.position));
+    $('boundsBtn').textContent = s.hasBounds ? 'Draw a new area' : 'Draw an area';
+    $('boundsClear').style.display = s.hasBounds ? '' : 'none';
+  }
   if (NAME === 'editor') showEditor(s);
   $('synced').textContent = s.synced;
   if (NAME === 'search') showSearch(s);
