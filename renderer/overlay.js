@@ -24,6 +24,8 @@ let shownIndex = -1;
 let lastPos = 0;
 let lastLineIndex = -1;            // index of the final sung line
 const MAX_ON_SCREEN = 3;
+let subs = false;                  // subtitles style: one plain line at the bottom instead of Leizer's scattered lines
+const subBox = document.getElementById('subs');
 
 window.bridge.on('media', (s) => {
   const songChanged = !media || !s || s.title !== media.title || s.artist !== media.artist;
@@ -39,12 +41,17 @@ window.bridge.on('lyrics', (l) => {
   clearAll(); // null = still searching, or nothing found
 });
 window.bridge.on('sync', (v) => { sync = v; });
-window.bridge.on('textscale', (v) => { textScale = v; });
+window.bridge.on('textscale', (v) => { textScale = v; document.documentElement.style.setProperty('--subscale', v); });
 window.bridge.on('font', (id) => { // from the next line on
   const f = window.LyricFonts.FONTS.find((x) => x.id === id) || window.LyricFonts.FONTS[0];
   document.documentElement.style.setProperty('--lyric-font', f.stack);
   document.documentElement.style.setProperty('--lyric-weight', f.weight);
   for (const x of window.LyricFonts.FONTS) document.documentElement.classList.toggle(`font-${x.id}`, x === f);
+});
+window.bridge.on('style', (v) => {
+  subs = v === 'subs';
+  document.documentElement.classList.toggle('subs', subs);
+  clearAll(); // the line that's playing comes back in the new style
 });
 window.bridge.on('zone', (z) => { zone = z; placeCaption(); });
 window.bridge.on('toast', (t) => showCaption(t));
@@ -108,6 +115,7 @@ function tick() {
   if (!line.text) { fadeAll(); return; } // instrumental gap
   const next = lyrics.lines[i + 1];
   const gap = next ? next.time - line.time : 4;
+  if (subs) { showSub(line.text); return; }
   if (T.isNote(line.text)) showNote(line.text);
   else if (i === lastLineIndex) showFinale(line.text, next ? gap : null);
   else showLine(line.text, gap);
@@ -629,7 +637,18 @@ function fadeOut(el) {
   el.classList.add('out');
   setTimeout(() => el.remove(), 1000);
 }
-function fadeAll() { stage.querySelectorAll('.cluster, .endcard').forEach(fadeOut); }
+function fadeAll() { stage.querySelectorAll('.cluster, .endcard').forEach(fadeOut); hideSub(); }
+
+// Subtitles: the current line, plain, centred along the bottom. Swaps with a quick fade.
+let subTimer;
+function showSub(text) {
+  clearTimeout(subTimer);
+  const span = subBox.firstElementChild;
+  if (!subBox.classList.contains('on')) { span.textContent = text; subBox.classList.add('on'); return; }
+  subBox.classList.add('swap');
+  subTimer = setTimeout(() => { span.textContent = text; subBox.classList.remove('swap'); }, 120);
+}
+function hideSub() { clearTimeout(subTimer); subBox.classList.remove('on', 'swap'); }
 function clearAll() { shownIndex = -1; fadeAll(); }
 
 // The note sits bottom-left; if the "lock in" box is there, in the first free corner.

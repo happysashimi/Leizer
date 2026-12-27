@@ -13,7 +13,7 @@ const { romanizeSong } = require('./romanize');
 
 // ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original' };
+let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original', style: 'leizer' };
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
   if (!MODES.some((m) => m.id === settings.colorMode)) settings.colorMode = 'legacy';
@@ -42,6 +42,14 @@ function setFont(id) {
   saveSettings();
   send('font', id);
   toast(`Font: ${FONTS.find((x) => x.id === id).name}`);
+  updateTray();
+}
+// How lyrics appear: Leizer's own way (scattered, tilted, typed in) or plain subtitles along the bottom.
+function setStyle(v) {
+  settings.style = v;
+  saveSettings();
+  send('style', v);
+  toast(v === 'subs' ? 'Lyrics style: subtitles' : 'Lyrics style: Leizer');
   updateTray();
 }
 // Lyrics in other scripts: as written, or in Latin letters. Takes effect on the song that's playing now.
@@ -322,6 +330,7 @@ function panelState() {
     textScale: settings.textScale,
     font: settings.font,
     script: settings.script,
+    style: settings.style,
     colorMode: settings.colorMode,
     modes: MODES,
     synced: sync.anchors.length ? `Synced (${sync.anchors.length} tap${sync.anchors.length > 1 ? 's' : ''})` : 'Not synced',
@@ -367,11 +376,11 @@ function hidePanel() {
 
 // ---------- menu windows ----------
 // Colours, Sync and the lyrics search each open in a small window of their own above the panel.
-// Text opens three at once (size, font, romanisation) in a grid; those rest as big labels
+// Text opens four at once (size, font, romanisation, lyrics style) in a grid; those rest as big labels
 // and show their controls while the mouse is on them. Clicking anywhere else closes them all.
 const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
-const GROUPS = { text: ['size', 'font', 'lang'] }; // a letter that opens several windows (colour has its own letter, E)
-const TILE = { size: [370, 186], font: [400, 214], lang: [370, 200] }, GAP = 12; // each Text window fits its contents
+const GROUPS = { text: ['size', 'font', 'lang', 'style'] }; // a letter that opens several windows (colour has its own letter, E)
+const TILE = { size: [370, 186], font: [400, 214], lang: [370, 200], style: [370, 200] }, GAP = 12; // each Text window fits its contents
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
 const clamp = (v, lo, hi) => Math.round(Math.min(Math.max(v, lo), hi));
@@ -508,6 +517,7 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'colormode': if (MODES.some((m) => m.id === arg)) setColorMode(arg); break;
     case 'font': if (FONTS.some((x) => x.id === arg)) setFont(arg); break;
     case 'script': if (arg === 'original' || arg === 'roman') setScript(arg); break;
+    case 'style': if (arg === 'leizer' || arg === 'subs') setStyle(arg); break;
     case 'tap': tap(); break;
     case 'earlier': nudge(-0.5); break;
     case 'later': nudge(0.5); break;
@@ -727,7 +737,7 @@ app.whenReady().then(() => {
   if (!askTerms()) return app.quit();
   createWindow();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);
-  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); send('textscale', settings.textScale); send('font', settings.font); });
+  win.webContents.on('did-finish-load', () => { send('colormode', settings.colorMode); send('textscale', settings.textScale); send('font', settings.font); send('style', settings.style); });
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
   tray.on('click', togglePanel);
   tray.on('right-click', toggle); // right click hides the lyrics; again brings them back

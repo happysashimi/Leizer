@@ -7,7 +7,7 @@
 </head>
 <body>
   <!-- A menu from the tray panel, in a small window of its own. The page shows one menu, named in the URL.
-       Text opens three of these at once; each rests as a big label and shows its controls while the mouse is on it. -->
+       Text opens four of these at once; each rests as a big label and shows its controls while the mouse is on it. -->
   <div id="idle"><span id="idleText"></span></div>
   <header><h2 id="name"></h2><button class="x" data-act="closemenu" title="Close (Esc)">✕</button></header>
 
@@ -30,6 +30,13 @@
     <div class="list">
       <button class="row opt" data-script="original"><span class="k">As written</span><span class="v" lang="ja">夜に駆ける</span></button>
       <button class="row opt" data-script="roman"><span class="k">Romanised</span><span class="v">Yoru ni kakeru</span></button>
+    </div>
+  </section>
+
+  <section data-menu="style" data-name="Lyrics style">
+    <div class="list">
+      <button class="row opt" data-style="leizer"><span class="k">Leizer</span><span class="v">scattered, tilted, typed in</span></button>
+      <button class="row opt" data-style="subs"><span class="k">Subtitles</span><span class="v">one line at the bottom</span></button>
     </div>
   </section>
 

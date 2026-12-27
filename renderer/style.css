@@ -182,6 +182,21 @@ html, body {
 .endcard.out { opacity: 0; filter: blur(5px); }
 
 /* small status note, bottom-left */
+/* subtitles style: one plain line at the bottom of the screen, in the chosen font and size */
+#subs {
+  position: absolute; left: 50%; bottom: 7vh; transform: translateX(-50%); max-width: 80vw;
+  text-align: center; pointer-events: none; opacity: 0; transition: opacity 120ms ease;
+}
+#subs span {
+  display: inline; padding: 0.1em 0.45em; line-height: 1.5; -webkit-box-decoration-break: clone;
+  background: rgba(0, 0, 0, 0.6); color: #fff;
+  font-family: var(--lyric-font, serif); font-weight: var(--lyric-weight, 600); font-size: calc(32px * var(--subscale, 1));
+}
+#subs.on { opacity: 1; }
+#subs.on.swap { opacity: 0; }
+html.font-brutal #subs span { text-transform: uppercase; }
+html.subs #stage { display: none; }
+
 #caption {
   position: absolute;
   left: 28px;

@@ -12,7 +12,7 @@ document.title = section.dataset.name;
 document.body.classList.toggle('deep', params.has('deep'));
 
 // resting: just the big label; the mouse on the window brings the controls in, leaving puts the label back
-const LABELS = { size: 'Text size', colours: 'Text colour', font: 'Font', lang: 'Romanisation', sync: 'Sync', search: 'Lyrics' };
+const LABELS = { size: 'Text size', colours: 'Text colour', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', sync: 'Sync', search: 'Lyrics' };
 $('idleText').textContent = LABELS[NAME] || section.dataset.name;
 $('name').textContent = LABELS[NAME] || section.dataset.name;
 if (params.has('idle')) {
@@ -28,6 +28,7 @@ let state = null;
 
 document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
 document.querySelectorAll('[data-script]').forEach((b) => b.addEventListener('click', () => act('script', b.dataset.script)));
+document.querySelectorAll('[data-style]').forEach((b) => b.addEventListener('click', () => act('style', b.dataset.style)));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
 
 // one angle for every slant: each block leans by a quarter of its own height (tabs, buttons, boxes alike)
@@ -69,6 +70,7 @@ function showText(s) {
     return b;
   }));
   document.querySelectorAll('[data-script]').forEach((b) => b.classList.toggle('on', b.dataset.script === s.script));
+  document.querySelectorAll('[data-style]').forEach((b) => b.classList.toggle('on', b.dataset.style === (s.style || 'leizer')));
 }
 size.addEventListener('input', () => { showSize(); act('textscale', size.value / 100); });
 size.addEventListener('change', () => act('textscale-save', size.value / 100));
