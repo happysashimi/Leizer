@@ -1,7 +1,7 @@
 @font-face { font-family: "Leizer Anton"; src: url("fonts/Anton-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
-/* Lock in: the whole screen dims, you drag a box, and the box stays clear. Leizer's look: ink, orange, slants. */
+/* Lock in: the screen gets the faintest tint, you drag a box, and the box stays clear. Leizer's look: ink, orange, slants. */
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; user-select: none; cursor: crosshair; }
-body { background: repeating-linear-gradient(-55deg, rgba(17,17,17,0.5) 0 8px, rgba(17,17,17,0.38) 8px 16px); }
+body { background: rgba(17, 17, 17, 0.12); } /* barely there: fully clear would let Windows pass the mouse through */
 body.drawing { background: transparent; } /* the box's shadow does the dimming, so the box itself is clear */
 
 #hint {
@@ -23,7 +23,7 @@ body.drawing { background: transparent; } /* the box's shadow does the dimming, 
   display: none; position: absolute; box-sizing: border-box;
   border: 5px solid #df9235;
   background: rgba(0, 0, 0, 0.01); /* not fully clear, or Windows lets the mouse through */
-  box-shadow: 0 0 0 9999px rgba(17, 17, 17, 0.5);
+  box-shadow: 0 0 0 9999px rgba(17, 17, 17, 0.18); /* outside the box: a touch darker, still see-through */
   pointer-events: none;
 }
 .drawing #sel { display: block; }
