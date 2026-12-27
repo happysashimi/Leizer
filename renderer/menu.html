@@ -30,7 +30,10 @@
       <button class="opt" data-dir="180" title="Top to bottom">↓</button>
       <button class="opt" data-dir="radial" title="From the middle">◎</button>
     </div>
-    <button class="big small" id="gsave"><span>Save</span></button>
+    <form class="line" id="gsaveForm">
+      <input id="gname" type="text" placeholder="Name it" maxlength="24" autocomplete="off" spellcheck="false">
+      <button id="gsave" type="submit">Save</button>
+    </form>
   </section>
 
   <section data-menu="size" data-name="Size">

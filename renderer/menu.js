@@ -95,7 +95,7 @@ $('trLang').addEventListener('change', () => act('translate', $('trLang').value)
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
 
 // one angle for every slant: each block leans by a quarter of its own height (tabs, buttons, boxes alike)
-const SLANTED = 'button:not(.x), header h2, #idle span, .sample, #searchForm input, select';
+const SLANTED = 'button:not(.x), header h2, #idle span, .sample, #searchForm input, #gname, select';
 function slant() {
   for (const el of document.querySelectorAll(SLANTED)) {
     const h = el.offsetHeight;
@@ -213,6 +213,7 @@ function sendLook() { // at most once a frame while dragging
 }
 function showEditor(s) {
   if (dragging) return;
+  $('gname').placeholder = `Name it · Mine ${s.presets.length + 1}`;
   const next = s.look || (s.gradients && s.gradients[0].look);
   if (!next || same(next, look)) return;
   look = JSON.parse(JSON.stringify(next));
@@ -312,7 +313,12 @@ if (NAME === 'editor') {
     drawEditor();
     act('look', look);
   }));
-  $('gsave').addEventListener('click', () => { act('look', look); act('savepreset'); });
+  $('gsaveForm').addEventListener('submit', (e) => { // Save, or Enter in the name
+    e.preventDefault();
+    act('look', look);
+    act('savepreset', $('gname').value);
+    $('gname').value = '';
+  });
 }
 
 // ---------- the record: search for lyrics ----------

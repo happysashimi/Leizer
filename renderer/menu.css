@@ -163,12 +163,15 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px;
 .big:hover { background: #fff; } /* the main action: orange */
 
 /* Lyrics search */
-#searchForm input {
+#searchForm input, #gname {
   flex: 1; min-width: 0; height: 40px; padding: 0 22px; border: 0; border-radius: 0; outline: 0;
   background: #ece6d6; color: #111; font: 600 15px "Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic", sans-serif;
   clip-path: polygon(var(--sk) 0, 100% 0, calc(100% - var(--sk)) 100%, 0 100%);
 }
-#searchForm input:focus { background: #fff; }
+#searchForm input:focus, #gname:focus { background: #fff; }
+#gname { height: 44px; text-transform: none; }
+#gsave { flex: none; width: 120px; height: 44px; background: var(--fill); color: #111; font: 400 20px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.04em; }
+#gsave:hover { filter: brightness(1.1); }
 #searchForm button { flex: none; height: 40px; width: 104px; background: var(--fill); color: #111; }
 #searchForm button:hover { background: #fff; }
 .gay #searchForm button, .gay .big { color: #111; }

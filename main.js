@@ -88,9 +88,7 @@ function setColorMode(id, announce = true) {
 }
 // Your own colours: a gradient across each line. { type: 'linear' | 'radial', angle, stops: [{ c: '#rrggbb', p: 0-100 }] }
 const GRADIENTS = [ // ready-made looks
-  ['Leizer', ['#df9235', '#fff1d6']], ['Sunset', ['#ff5f6d', '#ffc371']], ['Ocean', ['#2193b0', '#6dd5ed']],
-  ['Neon', ['#f72585', '#7209b7', '#4cc9f0']], ['Ember', ['#ff4e00', '#ec9f05']], ['Mint', ['#00b09b', '#96c93d']],
-  ['Vapor', ['#ff71ce', '#01cdfe', '#05ffa1']], ['Gold', ['#f7971e', '#ffd200']], ['Frost', ['#ffffff', '#a1c4fd']],
+  ['Leizer', ['#df9235', '#fff1d6']], ['Redline', ['#c40000', '#ff2e2e', '#ffb3b3']],
 ].map(([name, cs]) => ({ name, look: { type: 'linear', angle: 90, stops: cs.map((c, i) => ({ c, p: Math.round((100 * i) / (cs.length - 1)) })) } }));
 function cleanLook(l) {
   if (!l || typeof l !== 'object' || !Array.isArray(l.stops)) return null;
@@ -110,12 +108,15 @@ function setLook(l, announce) {
   clearTimeout(lookSaveTimer); // dragging a stop sends many changes: save once it settles
   lookSaveTimer = setTimeout(saveSettings, 400);
 }
-function savePreset() {
+// saved under the name you typed (or "Mine 3" if you didn't); the same name again updates that one
+function savePreset(name) {
   if (!settings.look) return;
-  const n = settings.presets.length + 1;
-  settings.presets = [...settings.presets, { name: `Mine ${n}`, look: settings.look }].slice(-12);
+  name = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 24) || `Mine ${settings.presets.length + 1}`;
+  const i = settings.presets.findIndex((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (i >= 0) settings.presets = settings.presets.map((p, k) => (k === i ? { name, look: settings.look } : p));
+  else settings.presets = [...settings.presets, { name, look: settings.look }].slice(-12);
   saveSettings();
-  toast('Saved to your colours');
+  toast(i >= 0 ? `Updated ${name}` : `Saved ${name}`);
   pushPanel();
 }
 function deletePreset(i) {
@@ -733,7 +734,7 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'look': setLook(arg, false); break;
     case 'preset': { const p = GRADIENTS[arg] || null; if (p) setLook(p.look, true); break; }
     case 'mine': { const p = settings.presets[arg]; if (p) setLook(p.look, true); break; }
-    case 'savepreset': savePreset(); break;
+    case 'savepreset': savePreset(arg); break;
     case 'delpreset': if (Number.isInteger(arg)) deletePreset(arg); break;
     case 'font': if (FONTS.some((x) => x.id === arg)) setFont(arg); break;
     case 'script': if (arg === 'original' || arg === 'roman') setScript(arg); break;
