@@ -78,8 +78,15 @@ function makeSeg(el) {
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   opts.forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault()));
-  el.update = () => { if (dragX === null) place(opts.find((o) => o.classList.contains('on'))); };
-  el.classList.add('ready');
+  el.update = () => {
+    if (dragX !== null || !el.offsetWidth) return; // not laid out yet: the observer below tries again once it is
+    const first = !el.classList.contains('ready');
+    if (first) el.classList.add('dragging'); // the first placement jumps straight there, no slide in from the left
+    place(opts.find((o) => o.classList.contains('on')));
+    el.classList.add('ready');
+    if (first) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('dragging')));
+  };
+  new ResizeObserver(() => el.update()).observe(el); // measured again whenever its size settles (fonts, slants, showing)
   return el;
 }
 const segs = [...document.querySelectorAll('.seg')].map(makeSeg);
@@ -375,7 +382,6 @@ window.bridge.on('results', ({ items, current }) => {
     return b;
   }));
   slant();
-  segs.forEach((g) => g.update());
 });
 
 // ---------- state from the app ----------
@@ -423,4 +429,5 @@ window.bridge.on('panel', (s) => {
   $('synced').textContent = s.synced;
   if (NAME === 'search') showSearch(s);
   slant();
+  segs.forEach((g) => g.update());
 });

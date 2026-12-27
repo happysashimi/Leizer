@@ -201,7 +201,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px;
 .seg button.on, .seg button.on:hover { color: #111; }
 .seg.dragging button.on, .seg.dragging button.on:hover { color: #fff; }
 .seg.dragging button.lit, .seg.dragging button.lit:hover { color: #111; }
-.seg:not(.ready) .thumb { display: none; }
+.seg:not(.ready) .thumb, .seg:not(.ready) .slot { display: none; }
+.seg:not(.ready) button { background: var(--olive); } /* until measured, plain buttons */
 .seg.off { opacity: 0.4; pointer-events: none; }
 .seg.off .thumb { background: var(--olive-hi); }
 #colTabs button { height: 40px; }
