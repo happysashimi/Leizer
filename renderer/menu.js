@@ -30,6 +30,16 @@ document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click
 document.querySelectorAll('[data-script]').forEach((b) => b.addEventListener('click', () => act('script', b.dataset.script)));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
 
+// one angle for every slant: each block leans by a quarter of its own height (tabs, buttons, boxes alike)
+const SLANTED = 'button:not(.x), header h2, #idle span, .sample, #searchForm input';
+function slant() {
+  for (const el of document.querySelectorAll(SLANTED)) {
+    const h = el.offsetHeight;
+    if (h) el.style.setProperty('--sk', `${Math.round(h * 0.25)}px`);
+  }
+}
+addEventListener('load', slant);
+
 // ---------- Text: size, font, languages ----------
 const size = $('size');
 const FONTS = window.LyricFonts.FONTS;
@@ -127,6 +137,7 @@ window.bridge.on('results', ({ items, current }) => {
     });
     return b;
   }));
+  slant();
 });
 
 // ---------- state from the app ----------
@@ -147,4 +158,5 @@ window.bridge.on('panel', (s) => {
   }));
   $('synced').textContent = s.synced;
   if (NAME === 'search') showSearch(s);
+  slant();
 });

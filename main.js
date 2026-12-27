@@ -633,6 +633,8 @@ function askTerms() {
   }
 }
 
+// plain grey text smoothing: Windows' coloured (ClearType) edges look smudged on Leizer's big type and slanted blocks
+app.commandLine.appendSwitch('disable-lcd-text');
 const firstCopy = app.requestSingleInstanceLock();
 if (!firstCopy) app.quit();
 app.on('second-instance', () => {
