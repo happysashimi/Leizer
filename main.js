@@ -92,6 +92,7 @@ const GRADIENTS = [ // ready-made looks
   ['Redline', ['#dc0000', ['#560000', 50], '#000000']],
   ['Unity', ['#fddfac', '#3a2306']],
   ['Tidal wave', ['#06b7f7', ['#b7b607', 60], '#cbae00']],
+  ['Sol', ['#ff37a0', ['#ff2e33', 9], ['#ff379b', 19], '#424242']],
 ].map(([name, cs]) => ({ // a colour on its own is spread evenly; [colour, position] sits where it says
   name,
   look: { type: 'linear', angle: 90, stops: cs.map((c, i) => (Array.isArray(c) ? { c: c[0], p: c[1] } : { c, p: Math.round((100 * i) / (cs.length - 1)) })) },
