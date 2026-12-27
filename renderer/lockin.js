@@ -12,6 +12,8 @@ function draw(r) {
   sel.style.top = `${r.y}px`;
   sel.style.width = `${r.w}px`;
   sel.style.height = `${r.h}px`;
+  document.getElementById('dims').textContent = r.w >= MIN && r.h >= MIN ? `${Math.round(r.w)} × ${Math.round(r.h)}` : 'Keep dragging';
+  sel.classList.toggle('low', r.y < 44);
 }
 
 addEventListener('pointerdown', (e) => {

@@ -1,30 +1,39 @@
+@font-face { font-family: "Leizer Anton"; src: url("fonts/Anton-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
+/* Lock in: the whole screen dims, you drag a box, and the box stays clear. Leizer's look: ink, orange, slants. */
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; user-select: none; cursor: crosshair; }
-body { background: rgba(0, 0, 0, 0.35); }
-body.drawing { background: transparent; } /* the selection's shadow does the dimming, so the box itself is clear */
+body { background: repeating-linear-gradient(-55deg, rgba(17,17,17,0.5) 0 8px, rgba(17,17,17,0.38) 8px 16px); }
+body.drawing { background: transparent; } /* the box's shadow does the dimming, so the box itself is clear */
 
 #hint {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  padding: 16px 26px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.75);
-  color: #efe9df;
-  font: 600 20px "Segoe UI", sans-serif;
-  text-align: center;
-  pointer-events: none;
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 0 34px 22px 30px; background: #111; color: #fff; text-align: left; pointer-events: none;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
+  font: 700 15px "Bahnschrift", "Segoe UI", sans-serif; letter-spacing: 0.05em; text-transform: uppercase;
 }
-#hint small { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; opacity: 0.7; }
+#hint .tab {
+  display: inline-block; margin: 0 0 12px -30px; padding: 8px 40px 8px 30px; background: #df9235; color: #111;
+  font: 400 28px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.03em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
+}
+#hint p { margin: 0 0 8px; font: 400 40px/1.05 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.01em; }
+#hint small { font-size: 13px; opacity: 0.7; }
 .drawing #hint { display: none; }
 
 #sel {
-  display: none;
-  position: absolute;
-  box-sizing: border-box;
-  border: 2px solid #e2483b;
+  display: none; position: absolute; box-sizing: border-box;
+  border: 5px solid #df9235;
   background: rgba(0, 0, 0, 0.01); /* not fully clear, or Windows lets the mouse through */
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 9999px rgba(17, 17, 17, 0.5);
   pointer-events: none;
 }
 .drawing #sel { display: block; }
+/* thick black corners, like crop marks */
+#sel .c { position: absolute; width: 18px; height: 18px; background: #111; border: 3px solid #df9235; box-sizing: border-box; }
+#sel .tl { left: -11px; top: -11px; } #sel .tr { right: -11px; top: -11px; }
+#sel .bl { left: -11px; bottom: -11px; } #sel .br { right: -11px; bottom: -11px; }
+#dims {
+  position: absolute; left: -5px; bottom: 100%; margin-bottom: 8px; padding: 5px 26px 5px 12px; white-space: nowrap;
+  background: #df9235; color: #111; font: 400 20px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.04em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+#sel.low #dims { bottom: auto; top: 100%; margin: 8px 0 0; } /* a box at the top of the screen: label under it */

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'">
+  <link rel="stylesheet" href="menu.css">
+</head>
+<body>
+  <!-- A menu from the tray panel, in a small window of its own. The page shows one menu, named in the URL. -->
+  <header><h2 id="name"></h2><button class="x" data-act="closemenu" title="Close (Esc)">✕</button></header>
+
+  <section data-menu="colours" data-name="Colours">
+    <div id="modes" class="grid two"></div>
+  </section>
+
+  <section data-menu="text" data-name="Text">
+    <div class="list">
+      <button class="row" data-open="size"><span class="k">Size</span><span class="v" id="vSize">100%</span><span class="go">→</span></button>
+      <button class="row" data-open="font"><span class="k">Font</span><span class="v" id="vFont">Serif</span><span class="go">→</span></button>
+      <button class="row" data-open="lang"><span class="k">Languages</span><span class="v" id="vLang">As written</span><span class="go">→</span></button>
+    </div>
+  </section>
+
+  <section data-menu="size" data-name="Size">
+    <div class="line"><input id="size" type="range" min="50" max="200" step="5" value="100"><output id="sizeOut">100%</output></div>
+    <div class="sample" id="sizeSample"><span>Sing it back</span></div>
+  </section>
+
+  <section data-menu="font" data-name="Font">
+    <div id="fonts" class="grid three"></div>
+    <div class="sample" id="fontSample"><span>Sing it back</span></div>
+  </section>
+
+  <section data-menu="lang" data-name="Languages">
+    <p class="note">Japanese, Chinese, Korean and Russian songs</p>
+    <div class="list">
+      <button class="row opt" data-script="original"><span class="k">As written</span><span class="v" lang="ja">夜に駆ける</span></button>
+      <button class="row opt" data-script="roman"><span class="k">Romanised</span><span class="v">Yoru ni kakeru</span></button>
+    </div>
+  </section>
+
+  <section data-menu="sync" data-name="Sync">
+    <button id="tapBtn" class="big" data-act="tap"><span>Sync</span><small>press when you hear a line start</small></button>
+    <div class="line">
+      <button data-act="earlier">◀ Earlier</button>
+      <button data-act="later">Later ▶</button>
+      <button data-act="reset">Reset</button>
+    </div>
+    <p class="note" id="synced">Not synced</p>
+  </section>
+
+  <section data-menu="search" data-name="Lyrics">
+    <form class="line" id="searchForm">
+      <input id="q" type="search" placeholder="Song name, artist" autocomplete="off" spellcheck="false">
+      <button id="searchBtn" type="submit">Search</button>
+    </form>
+    <div class="line now">
+      <p class="note" id="nowFound">Play a song, then search for its lyrics</p>
+      <button id="unpick" data-act="unpick">Automatic</button>
+    </div>
+    <div id="results"></div>
+  </section>
+
+  <script src="fonts.js"></script>
+  <script src="menu.js"></script>
+</body>
+</html>

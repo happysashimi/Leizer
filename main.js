@@ -269,7 +269,9 @@ function labelColor() {
   return sc ? sc.bar : 'legacy';
 }
 function pushPanel() {
-  if (panel && !panel.isDestroyed()) panel.webContents.send('panel', panelState());
+  const state = panelState();
+  if (panel && !panel.isDestroyed()) panel.webContents.send('panel', state);
+  for (const m of menus) if (!m.win.isDestroyed()) m.win.webContents.send('panel', state);
 }
 function panelState() {
   panelLabel = labelColor();
@@ -285,6 +287,7 @@ function panelState() {
     locked: !!zone,
     playing: !!media?.playing,
     label: panelLabel,
+    menu: menus[0] ? menus[0].name : null, // its letter stays lit
     song: media && media.title ? { title: splitTitle(media.title).main, artist: media.artist || '' } : null,
     picked: !!(media && media.title && pickFor(media)),
     found: lyrics ? lyrics.source : null,
@@ -308,22 +311,79 @@ function createPanel() {
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   panel.setAlwaysOnTop(true, 'pop-up-menu');
-  panel.on('blur', hidePanel);
+  panel.on('blur', groupBlur);
+  panel.on('will-move', () => closeMenus(0)); // dragging the panel away from its menus closes them
   panel.on('moved', panelDragged);
   panel.on('closed', () => { panel = null; });
   panel.webContents.on('did-finish-load', () => panel.webContents.send('panel', panelState()));
   panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
 }
 function hidePanel() {
+  closeMenus(0);
   if (!panel || !panel.isVisible()) return;
   panel.hide();
-  panel.setIgnoreMouseEvents(false);
-  panel.setSize(PANEL_W, PANEL_H); // menus closed: back to just the cover
   panelHidAt = Date.now();
 }
-// Sit just above the tray icon (or below it, if the taskbar is at the top), kept on screen, and never
-// under the mouse: an icon in the hidden-icons popup sits above the taskbar, and a panel opening under
-// the mouse would light up whichever letter it lands on.
+
+// ---------- menu windows ----------
+// Colours, Text, Sync and the lyrics search each open in a small window of their own above the panel.
+// A menu inside a menu (Text > Font) opens another window, cascaded down and right like new windows are.
+// Clicking anywhere that isn't the panel or one of its menus closes them all.
+const MENU_SIZE = { colours: [440, 246], text: [360, 212], sync: [420, 232], search: [480, 392], size: [400, 196], font: [400, 214], lang: [400, 214] };
+let menus = []; // [{ name, win }]: index 0 opened from the panel, 1 from that menu
+const clamp = (v, lo, hi) => Math.round(Math.min(Math.max(v, lo), hi));
+function isOurs(w) { return !!w && (w === panel || menus.some((m) => m.win === w)); }
+function groupBlur() {
+  // focus moving between the panel and its menus is fine; anywhere else, everything closes
+  setTimeout(() => { if (!isOurs(BrowserWindow.getFocusedWindow())) hidePanel(); }, 80);
+}
+function closeMenus(from) {
+  const gone = menus.splice(from);
+  for (const m of gone) if (!m.win.isDestroyed()) m.win.destroy();
+  if (gone.length) pushPanel();
+}
+function openMenu(name, depth) {
+  if (!MENU_SIZE[name] || !panel || (depth > 0 && !menus[depth - 1])) return;
+  if (menus[depth] && menus[depth].name === name) { // its button again: close it
+    closeMenus(depth);
+    return (depth ? menus[depth - 1].win : panel).focus();
+  }
+  closeMenus(depth);
+  const [w, h] = MENU_SIZE[name];
+  const anchor = depth ? menus[depth - 1].win.getBounds() : panel.getBounds();
+  const { workArea: wa } = screen.getDisplayMatching(anchor);
+  let x, y;
+  if (depth) { x = anchor.x + 64; y = anchor.y + 56; } // cascaded over the menu it came from
+  else {
+    x = anchor.x + 16; y = anchor.y - h - 10; // above the panel
+    if (y < wa.y) { // no room above (taskbar at the top): beside it
+      y = anchor.y;
+      x = anchor.x - w - 10 >= wa.x ? anchor.x - w - 10 : anchor.x + anchor.width + 10;
+    }
+  }
+  x = clamp(x, wa.x, wa.x + wa.width - w);
+  y = clamp(y, wa.y, wa.y + wa.height - h);
+  const win = new BrowserWindow({
+    x, y, width: w, height: h,
+    show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, alwaysOnTop: true, backgroundColor: depth ? '#ece6d6' : '#111111',
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  win.setAlwaysOnTop(true, 'pop-up-menu');
+  win.on('blur', groupBlur);
+  win.webContents.on('did-finish-load', () => {
+    if (win.isDestroyed()) return;
+    win.webContents.send('panel', panelState());
+    win.show();
+    win.focus();
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'menu.html'), { query: depth ? { menu: name, deep: '1' } : { menu: name } });
+  menus[depth] = { name, win };
+  pushPanel();
+}
+
+// Sit just above the tray icon (or below it, if the taskbar is at the top), kept on screen. Always the
+// same spot: a panel that dodged the mouse seemed to jump around. (Letters only light once the mouse moves.)
 let placedAt = null; // where placePanel last put it, so its own moves aren't taken for drags
 function placePanel() {
   const [, h] = panel.getSize();
@@ -339,22 +399,19 @@ function placePanel() {
   placedAt = { x, y };
   panel.setBounds({ x, y, width: PANEL_W, height: h });
 }
-function trayPlace(h, avoidMouse = true) {
+function trayPlace(h) {
   const t = tray.getBounds();
   const { workArea: wa } = screen.getDisplayMatching(t);
-  const m = screen.getCursorScreenPoint();
-  const x = Math.round(Math.min(Math.max(t.x + t.width / 2 - PANEL_W / 2, wa.x + 4), wa.x + wa.width - PANEL_W - 4));
+  const x = clamp(t.x + t.width / 2 - PANEL_W / 2, wa.x + 4, wa.x + wa.width - PANEL_W - 4);
   const below = t.y > wa.y + wa.height / 2;
-  let y = below ? wa.y + wa.height - h - 4 : wa.y + 4;
-  if (avoidMouse && m.x >= x && m.x < x + PANEL_W && m.y >= y - 4 && m.y < y + h + 4) y = below ? m.y - h - 12 : m.y + 12;
-  y = Math.round(Math.min(Math.max(y, wa.y), wa.y + wa.height - h));
+  const y = clamp(below ? wa.y + wa.height - h - 4 : wa.y + 4, wa.y, wa.y + wa.height - h);
   return { x, y };
 }
 // remember where it was dragged; dropped back near its spot by the tray icon, it goes back to following the icon
 function panelDragged() {
   const [x, y] = panel.getPosition();
   if (placedAt && Math.abs(placedAt.x - x) <= 2 && Math.abs(placedAt.y - y) <= 2) return; // our own move (give or take scaling)
-  const home = trayPlace(panel.getSize()[1], false);
+  const home = trayPlace(panel.getSize()[1]);
   if (Math.hypot(x - home.x, y - home.y) < 60) { delete settings.panelSpot; placePanel(); }
   else settings.panelSpot = { x, bottom: y + panel.getSize()[1] };
   placedAt = { x, y };
@@ -370,23 +427,12 @@ function togglePanel() {
   panel.focus();
 }
 ipcMain.on('panel', (e, name, arg) => {
-  if (!panel || e.sender !== panel.webContents) return;
+  const fromPanel = !!panel && e.sender === panel.webContents;
+  const depth = menus.findIndex((m) => !m.win.isDestroyed() && m.win.webContents === e.sender); // which menu window
+  if (!fromPanel && depth < 0) return;
   switch (name) {
-    case 'height': {
-      // menus float above the cover, so the window grows upwards: its bottom edge (the cover) stays put
-      const h = Math.min(Math.max(Math.ceil(+arg) || 0, 200), 900);
-      const b = panel.getBounds();
-      if (b.height !== h) {
-        if (panel.isVisible()) {
-          const { workArea: wa } = screen.getDisplayMatching(b);
-          const y = Math.round(Math.min(Math.max(b.y + b.height - h, wa.y), wa.y + wa.height - h));
-          placedAt = { x: b.x, y };
-          panel.setBounds({ x: b.x, y, width: PANEL_W, height: h });
-        } else panel.setSize(PANEL_W, h);
-      }
-      break;
-    }
-    case 'passthrough': panel.setIgnoreMouseEvents(!!arg, { forward: true }); break; // empty space around a menu: clicks go to the desktop
+    case 'open': openMenu(String(arg), fromPanel ? 0 : depth + 1); break;
+    case 'closemenu': if (depth >= 0) { closeMenus(depth); (depth ? menus[depth - 1].win : panel).focus(); } break;
     case 'toggle': toggle(); break;
     case 'textscale': setTextScale(arg, false); break;
     case 'textscale-save': setTextScale(arg, true); toast(`Text size: ${Math.round(settings.textScale * 100)}%`); break;
@@ -400,7 +446,7 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'lockin': hidePanel(); lockIn(); break;
     case 'folder': hidePanel(); fs.mkdirSync(LYRICS_DIR(), { recursive: true }); shell.openPath(LYRICS_DIR()); break;
     case 'startup': if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: !!arg }); updateTray(); } break;
-    case 'search': searchFromPanel(arg); break;
+    case 'search': searchFromPanel(arg, e.sender); break;
     case 'pick': if (/^(lrclib|netease):\d+$/.test(arg)) usePick(arg); break;
     case 'unpick': usePick(null); break;
     case 'close': hidePanel(); break;
@@ -410,11 +456,11 @@ ipcMain.on('panel', (e, name, arg) => {
 
 // the record's search: results go back to the panel
 let searchSeq = 0;
-async function searchFromPanel(q) {
+async function searchFromPanel(q, to) {
   const seq = ++searchSeq;
   const items = await searchLyrics(String(q || '').slice(0, 200), media?.duration || 0).catch(() => null);
-  if (seq !== searchSeq || !panel || panel.isDestroyed()) return; // a newer search took over
-  panel.webContents.send('results', { items, current: media && media.title ? pickFor(media) : null });
+  if (seq !== searchSeq || to.isDestroyed()) return; // a newer search took over, or the window closed
+  to.send('results', { items, current: media && media.title ? pickFor(media) : null });
 }
 // use the lyrics picked from the search for this song from now on (null: go back to finding them automatically)
 async function usePick(id) {
