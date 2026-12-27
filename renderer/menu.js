@@ -82,7 +82,9 @@ function showSearch(s) {
   q.disabled = !can;
   $('searchBtn').disabled = !can;
   $('nowFound').textContent = !can ? 'Play a song, then search for its lyrics'
-    : s.found ? `Now: ${s.found}` : 'No lyrics found for this song yet';
+    : !s.found ? 'No lyrics found for this song yet'
+    : `Showing lyrics from ${s.found}${s.picked ? '' : ', found automatically'}`;
+  $('how').style.display = can ? '' : 'none';
   $('unpick').style.display = s.picked ? '' : 'none';
   if (!can) { searchedFor = null; return message('Nothing is playing'); }
   const key = songLine(s);
@@ -124,13 +126,13 @@ window.bridge.on('results', ({ items, current }) => {
     const m = document.createElement('span');
     m.className = 'm';
     m.textContent = length(it.duration);
-    for (const tagText of [it.script, it.from].filter(Boolean)) {
-      const tag = document.createElement('b');
-      tag.textContent = tagText;
-      m.appendChild(tag);
-    }
+    if (it.script) { const tag = document.createElement('b'); tag.textContent = it.script; m.appendChild(tag); }
+    const using = document.createElement('b');
+    using.className = 'using';
+    using.textContent = '✓ Showing';
+    m.appendChild(using);
     b.append(t, m);
-    b.title = `${it.title} — ${it.artist}`;
+    b.title = `${it.title} — ${it.artist} (from ${it.from})`;
     b.addEventListener('click', () => {
       document.querySelectorAll('#results .hit-row').forEach((x) => x.classList.toggle('on', x === b));
       act('pick', it.id);

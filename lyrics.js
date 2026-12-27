@@ -297,7 +297,11 @@ async function searchLyrics(query, duration = 0) {
   // the same lyrics are often uploaded many times: keep one per title, artist and length
   const seen = new Set();
   const unique = items.filter((i) => { const k = `${norm(i.title)}|${norm(i.artist)}|${i.duration}|${i.script}`; return !seen.has(k) && seen.add(k); });
-  if (duration) unique.sort((a, b) => Math.abs(a.duration - duration) - Math.abs(b.duration - duration));
+  // the ones whose title and artist match the search first, then the ones closest to the song's length
+  const wordsOf = (t) => (t || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = wordsOf(query);
+  const match = (i) => { const t = new Set(wordsOf(`${i.title} ${i.artist}`)); return Math.round(4 * words.filter((w) => t.has(w)).length / (words.length || 1)); };
+  unique.sort((a, b) => match(b) - match(a) || (duration ? Math.abs(a.duration - duration) - Math.abs(b.duration - duration) : 0));
   return unique.slice(0, 30);
 }
 

@@ -1,4 +1,5 @@
 // The tray panel: the LEIZER cover. Each letter is a setting; hover shows its name, click uses it.
+// Drag the bare cover (anywhere that isn't a letter or the record) to move the panel.
 // Colours, Text and Sync open a menu in a window of its own, and so does the record (the lyrics search).
 // Esc closes the panel.
 const $ = (id) => document.getElementById(id);
@@ -24,26 +25,81 @@ for (const L of LETTERS) {
   box(L.glow);
   L.glow.style.webkitMaskPosition = `${27 - L.x0}px ${31 - TOP}px`;
   $('glows').appendChild(L.glow);
-  L.hit = document.createElement('div');
-  L.hit.className = 'hit';
-  box(L.hit);
-  hoverable(L.hit, L);
-  L.hit.addEventListener('click', () => (L.menu ? act('open', L.key) : act(L.key)));
-  $('hits').appendChild(L.hit);
-}
-hoverable($('discHit'), DISC);
-$('discHit').addEventListener('click', () => act('open', 'search'));
-function hoverable(el, what) {
-  el.addEventListener('mouseenter', () => { if (moved) { hover = what; paint(); } });
-  el.addEventListener('mousemove', () => { if (!moved || hover !== what) { moved = true; hover = what; paint(); } });
-  el.addEventListener('mouseleave', () => { if (hover === what) hover = null; paint(); });
 }
 
-// fully lit: switched on (locked in, lyrics hidden) or its menu is open. Half lit: just the mouse on it.
+// What's under the mouse, to the pixel: the record (a circle, drawn in front), a letter's own shape, or
+// the bare cover, which drags the panel. Boxes around the letters used to cover most of the panel.
+const DISC_C = { x: 260, y: 290, r: 186 }; // the record's centre and reach, a little past its edge
+const shape = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+let shapeReady = false;
+const maskImg = new Image();
+maskImg.onload = () => {
+  shape.canvas.width = 469; shape.canvas.height = Math.round(469 * maskImg.height / maskImg.width);
+  shape.drawImage(maskImg, 0, 0, shape.canvas.width, shape.canvas.height);
+  shapeReady = true;
+};
+maskImg.src = 'glow-mask.png';
+function inLetter(x, y) { // any letter ink within 3px, so thin strokes are easy to hit
+  if (!shapeReady) return true;
+  const px = Math.round(x - 27), py = Math.round(y - 31);
+  const d = shape.getImageData(px - 3, py - 3, 7, 7).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 60) return true;
+  return false;
+}
+function targetAt(x, y) {
+  if (Math.hypot(x - DISC_C.x, y - DISC_C.y) <= DISC_C.r) return DISC;
+  if (y < TOP || y > BOTTOM) return null;
+  const L = LETTERS.find((l) => x >= l.x0 - 4 && x <= l.x1 + 4);
+  return L && inLetter(x, y) ? L : null;
+}
+
+const cover = $('panel');
+let first = null; // where the mouse was when the panel opened: letters wait until it really moves
+let drag = null;
+cover.addEventListener('pointermove', (e) => {
+  if (drag) { if (e.screenX !== drag.sx || e.screenY !== drag.sy) { drag.moved = true; act('dragmove'); } return; }
+  if (!moved) {
+    if (!first) first = { x: e.clientX, y: e.clientY };
+    else if (Math.hypot(e.clientX - first.x, e.clientY - first.y) > 2) moved = true;
+  }
+  const t = moved ? targetAt(e.clientX, e.clientY) : null;
+  cover.style.cursor = targetAt(e.clientX, e.clientY) ? 'pointer' : '';
+  if (t !== hover) { hover = t; paint(); }
+});
+cover.addEventListener('pointerleave', () => { if (!drag && hover) { hover = null; paint(); } });
+cover.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const t = targetAt(e.clientX, e.clientY);
+  if (t) { press = t; return; }
+  drag = { sx: e.screenX, sy: e.screenY, moved: false }; // the bare cover: drag the panel
+  cover.setPointerCapture(e.pointerId);
+  cover.classList.add('dragging');
+  if (hover) { hover = null; paint(); }
+  act('dragstart');
+});
+let press = null;
+cover.addEventListener('pointerup', (e) => {
+  if (drag) {
+    cover.releasePointerCapture(e.pointerId);
+    cover.classList.remove('dragging');
+    act('dragend', drag.moved);
+    drag = null;
+    return;
+  }
+  const t = targetAt(e.clientX, e.clientY);
+  if (t && t === press) {
+    if (t === DISC) act('open', 'search');
+    else if (t.menu) act('open', t.key);
+    else act(t.key);
+  }
+  press = null;
+});
+
+// fully lit: switched on (locked in, lyrics showing) or its menu is open. Half lit: just the mouse on it.
 function paint() {
   if (!state) return;
   for (const L of LETTERS) {
-    const on = L.key === state.menu || (L.key === 'lockin' && state.locked) || (L.key === 'toggle' && !state.visible);
+    const on = L.key === state.menu || (L.key === 'lockin' && state.locked) || (L.key === 'toggle' && state.visible);
     L.glow.classList.toggle('on', on);
     L.glow.classList.toggle('hover', !on && L === hover);
   }
@@ -59,7 +115,7 @@ function paint() {
 
 window.bridge.on('panel', (s) => {
   state = s;
-  if (s.opened) { hover = null; moved = false; }
+  if (s.opened) { hover = null; moved = false; first = null; }
   const b = document.body.classList;
   b.toggle('playing', s.playing);
   b.toggle('legacy', s.label === 'legacy');

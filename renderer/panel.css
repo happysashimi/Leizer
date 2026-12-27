@@ -18,9 +18,8 @@ body {
   position: absolute; left: 0; bottom: 0; width: 520px; height: 292px; overflow: hidden; 
   background: #4f4c42;
 }
-/* the grey background is a handle: drag it to move the panel. Everything you can use stays clickable. */
-#panel { -webkit-app-region: drag; }
-.hit, #discHit { -webkit-app-region: no-drag; }
+/* the bare cover is a handle: drag it to move the panel (panel.js does the dragging) */
+#panel.dragging { cursor: grabbing !important; }
 #title { position: absolute; left: 27px; top: 31px; width: 469px; }
 
 /* a letter lit in the colour type's colour: the title image as a mask over a coloured block */
@@ -57,7 +56,6 @@ body.gay { --fill: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2
   57% { background: #23c8d8; } 71% { background: #2f8bff; } 86% { background: #9b4dff; } 100% { background: #ff3b3b; }
 }
 
-.hit { position: absolute; cursor: pointer; }
 
 #tag {
   position: absolute; top: 196px; padding: 2px 7px 3px; background: #111; color: #fff;
@@ -67,5 +65,4 @@ body.gay { --fill: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2
 #tag.on { opacity: 1; }
 
 /* the record searches for lyrics: it lifts when the mouse is on it */
-#discHit { position: absolute; left: 140px; top: 200px; width: 240px; height: 92px; cursor: pointer; }
 .disc-hover #disc { top: 104px; }

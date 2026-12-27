@@ -21,6 +21,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "sampler-preload.js",
       "lyrics.js",
       "romanize.js",
       "source.js",

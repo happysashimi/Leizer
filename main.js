@@ -148,22 +148,63 @@ function resetSync() {
 
 // ---------- what's behind the overlay ----------
 // A tiny (160x90) brightness map of the screen, so each lyric box can pick light or dark ink.
+// A hidden window keeps one small, slow stream of the screen open and hands over a frame each second:
+// a fresh screenshot every second (desktopCapturer.getSources) took 0.6-1 s of work each time and made
+// the lyrics and the panel stutter.
 let sampling = false;
 let screenLook = { pal: null, avg: null }; // last sample's main colours and average, for the panel
+let sampler = null; // { win, displayId }
+let frameWait = null; // resolves with the frame the sampler sends back
+let samplerFails = 0;
+ipcMain.on('sampler-frame', (e, f) => {
+  if (sampler && e.sender === sampler.win.webContents && frameWait) { frameWait(f); frameWait = null; }
+});
+async function startSampler(displayId) {
+  if (sampler) { sampler.win.destroy(); sampler = null; }
+  // one screenshot, only to find the stream's source for this screen
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+  const src = sources.find((x) => x.display_id === displayId) || sources[0];
+  if (!src) return null;
+  const w = new BrowserWindow({
+    show: false, skipTaskbar: true, focusable: false,
+    webPreferences: { preload: path.join(__dirname, 'sampler-preload.js'), backgroundThrottling: false },
+  });
+  sampler = { win: w, displayId };
+  await w.loadFile(path.join(__dirname, 'renderer', 'sampler.html'), { query: { source: src.id } });
+  return sampler;
+}
+let grabbing = null; // one request at a time: callers that overlap share it
+function grabFrame() {
+  return (grabbing ||= grabOnce().finally(() => { grabbing = null; }));
+}
+async function grabOnce() {
+  const id = String(screen.getPrimaryDisplay().id);
+  if (!sampler || sampler.win.isDestroyed() || sampler.displayId !== id) await startSampler(id); // first time, or the main screen changed
+  if (!sampler) return null;
+  const f = await new Promise((resolve) => {
+    frameWait = resolve;
+    sampler.win.webContents.send('grab');
+    setTimeout(() => { if (frameWait === resolve) { frameWait = null; resolve(null); } }, 3000);
+  });
+  if (!f || f.error) {
+    if (++samplerFails >= 3) { sampler?.win.destroy(); sampler = null; samplerFails = 0; } // start over next time
+    return null;
+  }
+  samplerFails = 0;
+  return f;
+}
 async function sampleScreen() {
   if (sampling || !visible || !lyrics) return;
   sampling = true;
   try {
-    const id = String(screen.getPrimaryDisplay().id);
-    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 160, height: 90 } });
-    const src = sources.find((x) => x.display_id === id) || sources[0];
-    if (!src) return;
-    const { width: w, height: h } = src.thumbnail.getSize();
-    const px = src.thumbnail.toBitmap(); // BGRA
+    const f = await grabFrame();
+    if (!f) return;
+    const { w, h } = f;
+    const px = f.rgba; // RGBA
     const lum = new Uint8Array(w * h);
     const rgb = new Uint8Array(w * h * 3);
     for (let i = 0; i < w * h; i++) {
-      const b = px[i * 4], g = px[i * 4 + 1], r = px[i * 4 + 2];
+      const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
       lum[i] = 0.0722 * b + 0.7152 * g + 0.2126 * r;
       rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b;
     }
@@ -312,8 +353,7 @@ function createPanel() {
   });
   panel.setAlwaysOnTop(true, 'pop-up-menu');
   panel.on('blur', groupBlur);
-  panel.on('will-move', () => closeMenus()); // dragging the panel away from its menus closes them
-  panel.on('moved', panelDragged);
+  // the panel moves only when its cover is dragged (the 'drag*' messages below), which saves its spot once, on letting go
   panel.on('closed', () => { panel = null; });
   panel.webContents.on('did-finish-load', () => panel.webContents.send('panel', panelState()));
   panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
@@ -331,7 +371,7 @@ function hidePanel() {
 // and show their controls while the mouse is on them. Clicking anywhere else closes them all.
 const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
 const GROUPS = { text: ['size', 'font', 'lang'] }; // a letter that opens several windows (colour has its own letter, E)
-const TILE = [420, 236], GAP = 12; // the size of each window in a group, and the space between them
+const TILE = { size: [370, 186], font: [400, 214], lang: [370, 200] }, GAP = 12; // each Text window fits its contents
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
 const clamp = (v, lo, hi) => Math.round(Math.min(Math.max(v, lo), hi));
@@ -360,17 +400,26 @@ function menuSpots(names) {
   const p = panel.getBounds();
   const { workArea: wa } = screen.getDisplayMatching(p);
   const group = names.length > 1;
-  const cols = group ? 2 : 1, rows = Math.ceil(names.length / cols);
-  const [w, h] = group ? TILE : MENU_SIZE[names[0]];
-  const totalW = cols * w + (cols - 1) * GAP, totalH = rows * h + (rows - 1) * GAP;
+  const cols = group ? 2 : 1;
+  const sizeOf = (n) => (group ? TILE[n] : MENU_SIZE[n]);
+  // grid cells: an odd last window goes in the right column, next to the panel
+  const cells = names.map((name, i) => ({ name, col: i === names.length - 1 && names.length % cols ? cols - 1 : i % cols, row: Math.floor(i / cols) }));
+  const colW = [], rowH = [];
+  for (const c of cells) {
+    const [w, h] = sizeOf(c.name);
+    colW[c.col] = Math.max(colW[c.col] || 0, w);
+    rowH[c.row] = Math.max(rowH[c.row] || 0, h);
+  }
+  const sum = (a, n) => a.slice(0, n).reduce((t, v) => t + v + GAP, 0);
+  const totalW = sum(colW, colW.length) - GAP, totalH = sum(rowH, rowH.length) - GAP;
   let x0 = group ? p.x + p.width - totalW : p.x + 16, y0 = p.y - 10 - totalH;
   if (y0 < wa.y) { x0 = p.x - 10 - totalW; y0 = p.y; if (x0 < wa.x) x0 = p.x + p.width + 10; }
   x0 = clamp(x0, wa.x, wa.x + wa.width - totalW);
   y0 = clamp(y0, wa.y, wa.y + wa.height - totalH);
-  // an odd last window goes in the right column, next to the panel
-  return names.map((name, i) => {
-    const col = i === names.length - 1 && names.length % cols ? cols - 1 : i % cols;
-    return { name, x: x0 + col * (w + GAP), y: y0 + Math.floor(i / cols) * (h + GAP), w, h };
+  // each window sits in the corner of its cell nearest the panel (bottom right)
+  return cells.map((c) => {
+    const [w, h] = sizeOf(c.name);
+    return { name: c.name, w, h, x: x0 + sum(colW, c.col) + colW[c.col] - w, y: y0 + sum(rowH, c.row) + rowH[c.row] - h };
   });
 }
 function openMenu(key) {
@@ -445,6 +494,7 @@ function togglePanel() {
   panel.show();
   panel.focus();
 }
+let panelDrag = null; // { cursor, at } while the cover is being dragged
 ipcMain.on('panel', (e, name, arg) => {
   const fromPanel = !!panel && e.sender === panel.webContents;
   const depth = menus.findIndex((m) => !m.win.isDestroyed() && m.win.webContents === e.sender); // which menu window
@@ -470,6 +520,13 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'unpick': usePick(null); break;
     case 'close': hidePanel(); break;
     case 'quit': app.quit(); break;
+    // dragging the bare cover moves the panel with the mouse
+    case 'dragstart': if (fromPanel) { closeMenus(); panelDrag = { cursor: screen.getCursorScreenPoint(), at: panel.getPosition() }; } break;
+    case 'dragmove': if (fromPanel && panelDrag) {
+      const c = screen.getCursorScreenPoint();
+      panel.setPosition(panelDrag.at[0] + c.x - panelDrag.cursor.x, panelDrag.at[1] + c.y - panelDrag.cursor.y);
+    } break;
+    case 'dragend': if (fromPanel && panelDrag) { panelDrag = null; if (arg) panelDragged(); } break;
   }
 });
 

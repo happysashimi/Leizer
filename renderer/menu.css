@@ -26,7 +26,7 @@ body.gay { --fill: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2
 }
 #idle span {
   padding: 10px 44px 8px 30px; background: var(--fill); color: #111;
-  font: 400 50px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
+  font: 400 min(46px, 10.5vw)/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
   clip-path: polygon(0 0, 100% 0, calc(100% - 26px) 100%, 0 100%);
 }
 .resting #idle { opacity: 1; transform: none; visibility: visible; transition: opacity 0.22s ease, transform 0.22s ease; }
@@ -59,6 +59,11 @@ button.on, button.on:hover { background: #fff; color: #111; } /* the one that's 
 .deep button:hover { background: #333; }
 .deep button.on { background: var(--fill); color: #111; }
 button:disabled { opacity: 0.4; cursor: default; }
+::selection { background: var(--fill); color: #111; }
+/* search results: the version on screen is marked */
+#results .hit-row .m b.using { display: none; background: #111; color: var(--fill); }
+#results .hit-row.on .m b.using { display: inline-block; }
+.note.how { margin: 2px 0 -2px; color: #fff; }
 header .x, .deep header .x { background: transparent; color: inherit; } /* plain ✕ on ink and on paper */
 header .x:hover, .deep header .x:hover { background: var(--olive-hi); color: #fff; }
 
@@ -85,7 +90,7 @@ input[type=range]::-webkit-slider-runnable-track { height: 8px; background: var(
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 28px; margin-top: -10px; background: var(--fill); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
 #sizeOut { width: 70px; text-align: right; font: 400 28px/1 "Leizer Anton", Impact, sans-serif; }
 .sample {
-  flex: 1; min-height: 48px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  flex: 1; min-height: 48px; max-height: 76px; overflow: hidden; display: flex; align-items: center; justify-content: center;
   white-space: nowrap; background: #2a2924; clip-path: polygon(var(--sk) 0, 100% 0, calc(100% - var(--sk)) 100%, 0 100%);
 }
 .deep .sample { background: #111; }
