@@ -287,7 +287,7 @@ function panelState() {
     locked: !!zone,
     playing: !!media?.playing,
     label: panelLabel,
-    menu: menus[0] ? menus[0].name : null, // its letter stays lit
+    menu: menuKey, // its letter stays lit
     song: media && media.title ? { title: splitTitle(media.title).main, artist: media.artist || '' } : null,
     picked: !!(media && media.title && pickFor(media)),
     found: lyrics ? lyrics.source : null,
@@ -312,73 +312,88 @@ function createPanel() {
   });
   panel.setAlwaysOnTop(true, 'pop-up-menu');
   panel.on('blur', groupBlur);
-  panel.on('will-move', () => closeMenus(0)); // dragging the panel away from its menus closes them
+  panel.on('will-move', () => closeMenus()); // dragging the panel away from its menus closes them
   panel.on('moved', panelDragged);
   panel.on('closed', () => { panel = null; });
   panel.webContents.on('did-finish-load', () => panel.webContents.send('panel', panelState()));
   panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
 }
 function hidePanel() {
-  closeMenus(0);
+  closeMenus();
   if (!panel || !panel.isVisible()) return;
   panel.hide();
   panelHidAt = Date.now();
 }
 
 // ---------- menu windows ----------
-// Colours, Text, Sync and the lyrics search each open in a small window of their own above the panel.
-// A menu inside a menu (Text > Font) opens another window, cascaded down and right like new windows are.
-// Clicking anywhere that isn't the panel or one of its menus closes them all.
-const MENU_SIZE = { colours: [440, 246], text: [360, 212], sync: [420, 232], search: [480, 392], size: [400, 196], font: [400, 214], lang: [400, 214] };
-let menus = []; // [{ name, win }]: index 0 opened from the panel, 1 from that menu
+// Colours, Sync and the lyrics search each open in a small window of their own above the panel.
+// Text opens four at once (size, colour, font, romanisation) in a grid; those rest as big labels
+// and show their controls while the mouse is on them. Clicking anywhere else closes them all.
+const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
+const GROUPS = { text: ['size', 'colours', 'font', 'lang'] }; // a letter that opens several windows
+const TILE = [420, 236], GAP = 12; // the size of each window in a group, and the space between them
+let menus = []; // [{ name, win }] for the open menu windows
+let menuKey = null; // the letter (or the record) they belong to
 const clamp = (v, lo, hi) => Math.round(Math.min(Math.max(v, lo), hi));
 function isOurs(w) { return !!w && (w === panel || menus.some((m) => m.win === w)); }
 function groupBlur() {
   // focus moving between the panel and its menus is fine; anywhere else, everything closes
   setTimeout(() => { if (!isOurs(BrowserWindow.getFocusedWindow())) hidePanel(); }, 80);
 }
-function closeMenus(from) {
-  const gone = menus.splice(from);
-  for (const m of gone) if (!m.win.isDestroyed()) m.win.destroy();
-  if (gone.length) pushPanel();
+function closeMenus() {
+  const had = menus.length || menuKey;
+  for (const m of menus.splice(0)) if (!m.win.isDestroyed()) m.win.destroy();
+  menuKey = null;
+  if (had) pushPanel();
 }
-function openMenu(name, depth) {
-  if (!MENU_SIZE[name] || !panel || (depth > 0 && !menus[depth - 1])) return;
-  if (menus[depth] && menus[depth].name === name) { // its button again: close it
-    closeMenus(depth);
-    return (depth ? menus[depth - 1].win : panel).focus();
+function closeMenuWindow(win) {
+  const i = menus.findIndex((m) => m.win === win);
+  if (i < 0) return;
+  menus.splice(i, 1)[0].win.destroy();
+  if (!menus.length) menuKey = null;
+  pushPanel();
+  (menus[menus.length - 1]?.win || panel).focus();
+}
+// where each window goes: a single menu sits above the panel; a group fills a grid above it, ending at
+// the panel's right edge. With no room above (taskbar at the top), they go to the left of the panel.
+function menuSpots(names) {
+  const p = panel.getBounds();
+  const { workArea: wa } = screen.getDisplayMatching(p);
+  const group = names.length > 1;
+  const cols = group ? 2 : 1, rows = Math.ceil(names.length / cols);
+  const [w, h] = group ? TILE : MENU_SIZE[names[0]];
+  const totalW = cols * w + (cols - 1) * GAP, totalH = rows * h + (rows - 1) * GAP;
+  let x0 = group ? p.x + p.width - totalW : p.x + 16, y0 = p.y - 10 - totalH;
+  if (y0 < wa.y) { x0 = p.x - 10 - totalW; y0 = p.y; if (x0 < wa.x) x0 = p.x + p.width + 10; }
+  x0 = clamp(x0, wa.x, wa.x + wa.width - totalW);
+  y0 = clamp(y0, wa.y, wa.y + wa.height - totalH);
+  return names.map((name, i) => ({ name, x: x0 + (i % cols) * (w + GAP), y: y0 + Math.floor(i / cols) * (h + GAP), w, h }));
+}
+function openMenu(key) {
+  const names = GROUPS[key] || (MENU_SIZE[key] ? [key] : null);
+  if (!names || !panel) return;
+  if (menuKey === key) { closeMenus(); return panel.focus(); } // its letter again: close
+  closeMenus();
+  menuKey = key;
+  const group = names.length > 1;
+  for (const spot of menuSpots(names)) {
+    const win = new BrowserWindow({
+      x: spot.x, y: spot.y, width: spot.w, height: spot.h,
+      show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#111111',
+      webPreferences: { preload: path.join(__dirname, 'preload.js') },
+    });
+    win.setAlwaysOnTop(true, 'pop-up-menu');
+    win.on('blur', groupBlur);
+    win.webContents.on('did-finish-load', () => {
+      if (win.isDestroyed()) return;
+      win.webContents.send('panel', panelState());
+      win.showInactive(); // the panel keeps the focus, so they all show without one stealing it from another
+    });
+    win.loadFile(path.join(__dirname, 'renderer', 'menu.html'), { query: group ? { menu: spot.name, idle: '1' } : { menu: spot.name } });
+    menus.push({ name: spot.name, win });
   }
-  closeMenus(depth);
-  const [w, h] = MENU_SIZE[name];
-  const anchor = depth ? menus[depth - 1].win.getBounds() : panel.getBounds();
-  const { workArea: wa } = screen.getDisplayMatching(anchor);
-  let x, y;
-  if (depth) { x = anchor.x + 64; y = anchor.y + 56; } // cascaded over the menu it came from
-  else {
-    x = anchor.x + 16; y = anchor.y - h - 10; // above the panel
-    if (y < wa.y) { // no room above (taskbar at the top): beside it
-      y = anchor.y;
-      x = anchor.x - w - 10 >= wa.x ? anchor.x - w - 10 : anchor.x + anchor.width + 10;
-    }
-  }
-  x = clamp(x, wa.x, wa.x + wa.width - w);
-  y = clamp(y, wa.y, wa.y + wa.height - h);
-  const win = new BrowserWindow({
-    x, y, width: w, height: h,
-    show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-    skipTaskbar: true, alwaysOnTop: true, backgroundColor: depth ? '#ece6d6' : '#111111',
-    webPreferences: { preload: path.join(__dirname, 'preload.js') },
-  });
-  win.setAlwaysOnTop(true, 'pop-up-menu');
-  win.on('blur', groupBlur);
-  win.webContents.on('did-finish-load', () => {
-    if (win.isDestroyed()) return;
-    win.webContents.send('panel', panelState());
-    win.show();
-    win.focus();
-  });
-  win.loadFile(path.join(__dirname, 'renderer', 'menu.html'), { query: depth ? { menu: name, deep: '1' } : { menu: name } });
-  menus[depth] = { name, win };
+  if (!group) menus[0].win.webContents.once('did-finish-load', () => { if (!menus[0]?.win.isDestroyed()) menus[0].win.focus(); }); // typing goes to the search
   pushPanel();
 }
 
@@ -431,8 +446,8 @@ ipcMain.on('panel', (e, name, arg) => {
   const depth = menus.findIndex((m) => !m.win.isDestroyed() && m.win.webContents === e.sender); // which menu window
   if (!fromPanel && depth < 0) return;
   switch (name) {
-    case 'open': openMenu(String(arg), fromPanel ? 0 : depth + 1); break;
-    case 'closemenu': if (depth >= 0) { closeMenus(depth); (depth ? menus[depth - 1].win : panel).focus(); } break;
+    case 'open': if (fromPanel) openMenu(String(arg)); break;
+    case 'closemenu': if (depth >= 0) closeMenuWindow(menus[depth].win); break;
     case 'toggle': toggle(); break;
     case 'textscale': setTextScale(arg, false); break;
     case 'textscale-save': setTextScale(arg, true); toast(`Text size: ${Math.round(settings.textScale * 100)}%`); break;

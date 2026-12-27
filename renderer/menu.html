@@ -6,19 +6,13 @@
   <link rel="stylesheet" href="menu.css">
 </head>
 <body>
-  <!-- A menu from the tray panel, in a small window of its own. The page shows one menu, named in the URL. -->
+  <!-- A menu from the tray panel, in a small window of its own. The page shows one menu, named in the URL.
+       Text opens four of these at once; each rests as a big label and shows its controls while the mouse is on it. -->
+  <div id="idle"><span id="idleText"></span></div>
   <header><h2 id="name"></h2><button class="x" data-act="closemenu" title="Close (Esc)">✕</button></header>
 
   <section data-menu="colours" data-name="Colours">
     <div id="modes" class="grid two"></div>
-  </section>
-
-  <section data-menu="text" data-name="Text">
-    <div class="list">
-      <button class="row" data-open="size"><span class="k">Size</span><span class="v" id="vSize">100%</span><span class="go">→</span></button>
-      <button class="row" data-open="font"><span class="k">Font</span><span class="v" id="vFont">Serif</span><span class="go">→</span></button>
-      <button class="row" data-open="lang"><span class="k">Languages</span><span class="v" id="vLang">As written</span><span class="go">→</span></button>
-    </div>
   </section>
 
   <section data-menu="size" data-name="Size">

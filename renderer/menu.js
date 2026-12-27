@@ -1,6 +1,6 @@
-// A menu window from the tray panel. The page shows the one menu named in its URL (?menu=font);
-// "deep" in the URL means it was opened from another menu, so it's drawn in paper instead of ink.
-// Opening a menu from here (Text > Font) spawns another window; ✕ or Esc closes this one.
+// A menu window from the tray panel. The page shows the one menu named in its URL (?menu=font).
+// "idle" in the URL: one of the Text windows, which rests as a big label (Text size, Font...) and turns
+// into its controls while the mouse is on it. ✕ or Esc closes this window.
 const $ = (id) => document.getElementById(id);
 const act = window.bridge.act;
 const params = new URLSearchParams(location.search);
@@ -10,10 +10,23 @@ section.classList.add('on');
 $('name').textContent = section.dataset.name;
 document.title = section.dataset.name;
 document.body.classList.toggle('deep', params.has('deep'));
+
+// resting: just the big label; the mouse on the window brings the controls in, leaving puts the label back
+const LABELS = { size: 'Text size', colours: 'Text colour', font: 'Font', lang: 'Romanisation', sync: 'Sync', search: 'Lyrics' };
+$('idleText').textContent = LABELS[NAME] || section.dataset.name;
+$('name').textContent = LABELS[NAME] || section.dataset.name;
+if (params.has('idle')) {
+  document.body.classList.add('idle', 'resting');
+  let pressed = false, leaveTimer = null;
+  const rest = () => { if (!pressed && !document.documentElement.matches(':hover')) document.body.classList.add('resting'); };
+  document.documentElement.addEventListener('mouseenter', () => { clearTimeout(leaveTimer); document.body.classList.remove('resting'); });
+  document.documentElement.addEventListener('mouseleave', () => { clearTimeout(leaveTimer); leaveTimer = setTimeout(rest, 350); });
+  addEventListener('pointerdown', () => { pressed = true; });
+  addEventListener('pointerup', () => { pressed = false; clearTimeout(leaveTimer); leaveTimer = setTimeout(rest, 350); }); // let go of the slider outside
+}
 let state = null;
 
 document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
-document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => act('open', b.dataset.open)));
 document.querySelectorAll('[data-script]').forEach((b) => b.addEventListener('click', () => act('script', b.dataset.script)));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
 
@@ -22,7 +35,6 @@ const size = $('size');
 const FONTS = window.LyricFonts.FONTS;
 function showSize() {
   $('sizeOut').textContent = `${size.value}%`;
-  $('vSize').textContent = `${size.value}%`;
   $('sizeSample').firstElementChild.style.fontSize = `${Math.round((26 * size.value) / 100)}px`;
 }
 function styleSample(span, f, s) {
@@ -36,10 +48,6 @@ function showText(s) {
   styleSample($('sizeSample').firstElementChild, f, s);
   $('sizeSample').firstElementChild.textContent = s.script === 'roman' ? 'Yoru ni kakeru' : 'Sing it back · 夜に駆ける';
   styleSample($('fontSample').firstElementChild, f, s);
-  const v = $('vFont');
-  v.textContent = f.name;
-  v.style.fontFamily = f.stack;
-  $('vLang').textContent = s.script === 'roman' ? 'Romanised' : 'As written';
   $('fonts').replaceChildren(...FONTS.map((x) => {
     const b = document.createElement('button');
     b.textContent = x.name;

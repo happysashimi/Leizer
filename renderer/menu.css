@@ -17,6 +17,21 @@ body {
 body.deep { background: #ece6d6; color: #111; box-shadow: inset 0 0 0 3px #111; }
 body.gay { --fill: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2f8bff, #9b4dff); box-shadow: inset 0 0 0 3px #fff; }
 
+/* a resting Text window: one big label; the mouse on it swaps the label for the controls */
+#idle {
+  position: absolute; inset: 3px; z-index: 5; display: grid; /* inside the window's coloured edge */ place-items: center; pointer-events: none;
+  background: inherit; opacity: 0; transform: scale(1.06);
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0s 0.22s; visibility: hidden;
+}
+#idle span {
+  padding: 10px 44px 8px 30px; background: var(--fill); color: #111;
+  font: 400 50px/1 "Leizer Anton", Impact, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 26px) 100%, 0 100%);
+}
+.resting #idle { opacity: 1; transform: none; visibility: visible; transition: opacity 0.22s ease, transform 0.22s ease; }
+.idle header, .idle section.on { transition: opacity 0.22s ease, transform 0.22s ease; }
+.resting header, .resting section.on { opacity: 0; transform: translateY(8px); }
+
 section { display: none; flex: 1; min-height: 0; flex-direction: column; gap: 8px; }
 section.on { display: flex; }
 
@@ -64,13 +79,15 @@ header .x:hover, .deep header .x:hover { background: var(--fill); color: #111; }
 
 /* Size */
 input[type=range] { -webkit-appearance: none; flex: 1; height: 26px; background: transparent; margin: 0; cursor: pointer; }
-input[type=range]::-webkit-slider-runnable-track { height: 8px; background: #111; }
+input[type=range]::-webkit-slider-runnable-track { height: 8px; background: #3a3830; }
+.deep input[type=range]::-webkit-slider-runnable-track { background: #111; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 28px; margin-top: -10px; background: var(--fill); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
 #sizeOut { width: 70px; text-align: right; font: 400 28px/1 "Leizer Anton", Impact, sans-serif; }
 .sample {
   flex: 1; min-height: 48px; overflow: hidden; display: flex; align-items: center; justify-content: center;
-  white-space: nowrap; background: #111; clip-path: polygon(var(--sk) 0, 100% 0, calc(100% - var(--sk)) 100%, 0 100%);
+  white-space: nowrap; background: #3a3830; clip-path: polygon(var(--sk) 0, 100% 0, calc(100% - var(--sk)) 100%, 0 100%);
 }
+.deep .sample { background: #111; }
 .sample span {
   font-family: "Sitka Display", "Palatino Linotype", "Yu Mincho", "Noto Serif JP", serif;
   font-weight: 600; letter-spacing: 0.06em; text-transform: none; font-size: 26px; color: #efe9df;
