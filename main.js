@@ -15,14 +15,59 @@ const translator = require('./translate');
 // ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { colorMode: 'legacy', textScale: 1, font: 'serif', script: 'original', style: 'leizer', translate: '', transShow: 'below',
-  look: null, presets: [],
-  screen: 'primary', position: 'anywhere', bounds: null }; // where lyrics go: which screen, which part, inside which box // look: your own colours (a gradient); presets: the looks you saved
+  look: null, presets: [], // your own colours (a gradient), and the ones you saved
+  screen: 'primary', position: 'anywhere', bounds: null }; // where lyrics go: which screen, which part, inside which box
 function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
   if (!MODES.some((m) => m.id === settings.colorMode) && !(settings.colorMode === 'custom' && cleanLook(settings.look))) settings.colorMode = 'legacy';
   settings.textScale = clampScale(settings.textScale);
   if (!FONTS.some((x) => x.id === settings.font)) settings.font = 'serif';
   if (!['original', 'roman'].includes(settings.script)) settings.script = 'original';
+  if (!['leizer', 'subs'].includes(settings.style)) settings.style = 'leizer';
+  if (!['below', 'only', 'turns'].includes(settings.transShow)) settings.transShow = 'below';
+  if (typeof settings.translate !== 'string') settings.translate = '';
+  settings.look = cleanLook(settings.look);
+  settings.presets = Array.isArray(settings.presets)
+    ? settings.presets.map((p) => p && cleanLook(p.look) && { name: String(p.name || 'Mine').slice(0, 24), look: cleanLook(p.look) }).filter(Boolean).slice(-12) : [];
+  if (!['anywhere', 'centre', 'upper', 'lower'].includes(settings.position)) settings.position = 'anywhere';
+  if (typeof settings.screen !== 'string') settings.screen = 'primary';
+  const b = settings.bounds;
+  if (b && !['x', 'y', 'w', 'h'].every((k) => Number.isFinite(b[k]) && b[k] >= 0 && b[k] <= 1)) settings.bounds = null;
+}
+// Settings to a file and back: your look, colours, presets, position and sync fixes, to move to another
+// computer or keep safe. The panel's spot isn't included: it belongs to this screen.
+let dialogOpen = false; // a file window is up: losing focus to it mustn't close the menus
+async function exportSettings(from) {
+  dialogOpen = true;
+  const r = await dialog.showSaveDialog(from, { title: 'Save Leizer settings', defaultPath: path.join(app.getPath('documents'), 'leizer-settings.json'), filters: [{ name: 'Leizer settings', extensions: ['json'] }] }).finally(() => { dialogOpen = false; });
+  if (r.canceled || !r.filePath) return;
+  const { panelSpot, ...rest } = settings;
+  try {
+    fs.writeFileSync(r.filePath, JSON.stringify({ leizer: 1, settings: rest, sync: syncStore }, null, 1));
+    toast('Settings saved');
+  } catch { toast("Couldn't save there"); }
+}
+async function importSettings(from) {
+  dialogOpen = true;
+  const r = await dialog.showOpenDialog(from, { title: 'Load Leizer settings', properties: ['openFile'], filters: [{ name: 'Leizer settings', extensions: ['json'] }] }).finally(() => { dialogOpen = false; });
+  if (r.canceled || !r.filePaths[0]) return;
+  let data;
+  try { data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { data = null; }
+  if (!data || data.leizer !== 1 || typeof data.settings !== 'object') return toast("That isn't a Leizer settings file");
+  const { panelSpot, ...incoming } = data.settings;
+  const known = Object.fromEntries(Object.entries(incoming).filter(([k]) => k in settings && k !== 'panelSpot'));
+  settings = { ...settings, ...known };
+  fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1));
+  loadSettings(); // the same checks as at start-up: anything odd falls back to its default
+  saveSettings();
+  if (data.sync && typeof data.sync === 'object') { syncStore = { ...syncStore, ...data.sync }; saveSync(); }
+  sync = (currentKey && syncStore[currentKey]) || sync;
+  layoutOverlays();
+  for (const w of [win, ...extras]) if (w && !w.isDestroyed()) initOverlay(w);
+  if (lyrics) showLyrics(currentKey);
+  updateTray();
+  pushPanel();
+  toast('Settings loaded');
 }
 function saveSettings() {
   try { fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 1)); } catch {}
@@ -101,6 +146,7 @@ function setTranslate(lang, show) {
   const name = (translator.LANGS.find((l) => l[0] === settings.translate) || [])[1];
   toast(name ? `Translating into ${name}` : 'Translation off');
   updateTray();
+  if (previewing) previewSong();
   if (lyrics) showLyrics(currentKey);
 }
 // Lyrics in other scripts: as written, or in Latin letters. Takes effect on the song that's playing now.
@@ -429,7 +475,37 @@ function labelColor() {
   const sc = schemeFor(settings.colorMode, screenLook.pal, screenLook.avg);
   return sc ? sc.bar : 'legacy';
 }
+// Preview: while the Text, Colours or Lock in windows are open and nothing is playing, a few made-up
+// lines play on loop so you can see what you're changing. The real song comes back when they close.
+const PREVIEW_CH = new Set(['media', 'lyrics', 'sync']);
+const PREVIEW = [
+  ['This is how your lyrics look', 'Así se ven tus letras'], ['Change anything, watch it here', 'Cambia algo y míralo aquí'],
+  ['Lines land where they would', 'Las líneas caen donde caerían'], ['Close the window to stop', 'Cierra la ventana para parar'],
+];
+const STEP = 2.8;
+let previewing = false, previewTimer = null;
+function previewSong() {
+  const lines = PREVIEW.map(([text, tr], i) => ({ time: 0.6 + i * STEP, text, tr: settings.translate ? tr : null }));
+  send('sync', { scale: 1, shift: 0 }, true);
+  send('lyrics', { source: 'preview', lines, title: 'Preview', transShow: settings.transShow }, true);
+  send('media', { title: 'Preview', artist: '', playing: true, position: 0, duration: 0.6 + lines.length * STEP + 1, updatedAt: Date.now() }, true);
+}
+function updatePreview() {
+  const want = ['text', 'colours', 'lockin'].includes(menuKey) && !media?.playing;
+  if (want === previewing) return;
+  previewing = want;
+  clearInterval(previewTimer);
+  if (want) {
+    previewSong();
+    previewTimer = setInterval(previewSong, (0.6 + PREVIEW.length * STEP + 1.4) * 1000); // round again
+  } else {
+    send('media', media);
+    send('sync', { scale: sync.scale, shift: sync.shift });
+    send('lyrics', lastOut);
+  }
+}
 function pushPanel() {
+  updatePreview();
   const state = panelState();
   if (panel && !panel.isDestroyed()) panel.webContents.send('panel', state);
   for (const m of menus) if (!m.win.isDestroyed()) m.win.webContents.send('panel', state);
@@ -503,8 +579,8 @@ function hidePanel() {
 const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
 // a letter that opens several windows, column by column from the left (colour has its own letter, E).
 // Text: Size over Font, and beside them Romanisation (which also has the lyrics style), as tall as both.
-const GROUPS = { text: [['size', 'font'], ['lyrics']], colours: [['colours'], ['editor']], lockin: [['lockin', 'screen'], ['place']] };
-const TILE = { size: [400, 186], font: [400, 226], colours: [400, 470], editor: [420, 470], lockin: [380, 176], screen: [380, 236], place: [380, 424] }, GAP = 12; // each window fits its contents
+const GROUPS = { text: [['size', 'font'], ['lyrics']], colours: [['colours'], ['editor']], lockin: [['lockin', 'screen'], ['place']], sync: [['sync'], ['app']] };
+const TILE = { size: [400, 186], font: [400, 226], colours: [400, 470], editor: [420, 470], lockin: [380, 176], screen: [380, 236], place: [380, 424], sync: [420, 232], app: [320, 232] }, GAP = 12; // each window fits its contents
 TILE.lyrics = [380, TILE.size[1] + GAP + TILE.font[1]];
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
@@ -512,7 +588,7 @@ const clamp = (v, lo, hi) => Math.round(Math.min(Math.max(v, lo), hi));
 function isOurs(w) { return !!w && (w === panel || menus.some((m) => m.win === w)); }
 function groupBlur() {
   // focus moving between the panel and its menus is fine; anywhere else, everything closes
-  setTimeout(() => { if (!isOurs(BrowserWindow.getFocusedWindow())) hidePanel(); }, 80);
+  setTimeout(() => { if (!dialogOpen && !isOurs(BrowserWindow.getFocusedWindow())) hidePanel(); }, 80);
 }
 function closeMenus() {
   const had = menus.length || menuKey;
@@ -655,6 +731,8 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'later': nudge(0.5); break;
     case 'reset': resetSync(); break;
     case 'lockin': hidePanel(); lockIn(); break;
+    case 'export': exportSettings(BrowserWindow.fromWebContents(e.sender)); break;
+    case 'import': importSettings(BrowserWindow.fromWebContents(e.sender)); break;
     case 'drawbounds': hidePanel(); lockIn('bounds'); break;
     case 'clearbounds': setPlace(undefined, null); toast('Lyrics can use the whole screen'); break;
     case 'screen': if (arg === 'primary' || arg === 'all' || screen.getAllDisplays().some((d) => String(d.id) === arg)) setScreen(arg); break;
@@ -707,7 +785,8 @@ async function usePick(id) {
   toast(id ? 'Using the lyrics you picked' : 'Finding lyrics by itself again');
 }
 
-function send(channel, data) {
+function send(channel, data, fromPreview) {
+  if (previewing && !fromPreview && PREVIEW_CH.has(channel)) return; // the real song waits until the preview ends
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
   if (channel === 'zone' || channel === 'toast') return; // lock in and notes: the lyrics' own screen only
   for (const w of extras) if (!w.isDestroyed()) w.webContents.send(channel, data);

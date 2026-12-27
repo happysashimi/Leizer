@@ -12,7 +12,7 @@ document.title = section.dataset.name;
 document.body.classList.toggle('deep', params.has('deep'));
 
 // resting: just the big label; the mouse on the window brings the controls in, leaving puts the label back
-const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Editor', lockin: 'Lock in', screen: 'Screen', place: 'Position', sync: 'Sync', search: 'Lyrics' };
+const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Editor', lockin: 'Lock in', screen: 'Screen', place: 'Position', app: 'Settings', sync: 'Sync', search: 'Lyrics' };
 $('idleText').textContent = LABELS[NAME] || section.dataset.name;
 $('name').textContent = LABELS[NAME] || section.dataset.name;
 if (params.has('idle')) {

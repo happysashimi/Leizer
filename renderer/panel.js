@@ -16,7 +16,7 @@ const LETTERS = [
   { key: 'lockin', x0: 29, x1: 95, cell: [27, 103], name: () => 'Lock in & screen', menu: true },
   { key: 'colours', x0: 111, x1: 179, cell: [103, 187], name: () => 'Colours', menu: true },
   { key: 'text', x0: 195, x1: 226, cell: [187, 234], name: () => 'Text', menu: true },
-  { key: 'sync', x0: 242, x1: 314, cell: [234, 322], name: () => 'Sync', menu: true },
+  { key: 'sync', x0: 242, x1: 314, cell: [234, 322], name: () => 'Sync & settings', menu: true },
   { key: 'toggle', x0: 331, x1: 399, cell: [322, 408], name: (s) => (s.visible ? 'Hide lyrics' : 'Show lyrics') },
   { key: 'quit', x0: 417, x1: 496, cell: [408, 497], name: () => 'Quit' },
 ];
