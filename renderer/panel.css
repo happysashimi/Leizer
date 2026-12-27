@@ -26,9 +26,11 @@ body {
 /* a letter lit in the colour type's colour: the title image as a mask over a coloured block */
 .glow {
   position: absolute; background: var(--fill); opacity: 0; transition: opacity 0.12s;
-  -webkit-mask: url(title-mask.png) no-repeat; /* white parts only, so ELIZAH and 0.0.6 stay dark */ -webkit-mask-size: 469px auto;
+  /* the white parts only (ELIZAH and 0.0.6 stay dark), grown a pixel so no white edge peeks out around the colour */
+  -webkit-mask: url(glow-mask.png) no-repeat; -webkit-mask-size: 469px auto;
 }
-.glow.on { opacity: 1; }
+.glow.hover { opacity: 0.5; } /* the mouse on it: half lit */
+.glow.on { opacity: 1; } /* switched on, or its menu is open: fully lit, so a click visibly changes it */
 
 #disc {
   position: absolute; left: 81px; top: 115px; width: 358px; height: 358px; pointer-events: none;
@@ -45,7 +47,7 @@ body {
 body.gay { --fill: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2f8bff, #9b4dff, #ff3bc4); }
 #rainbow {
   position: absolute; left: 27px; top: 31px; width: 469px; height: 162px; display: none; /* the LEIZER letters, not AUDIO VISUALISER */
-  background: var(--fill); -webkit-mask: url(title-mask.png) 0 0 / 469px auto no-repeat;
+  background: var(--fill); -webkit-mask: url(glow-mask.png) 0 0 / 469px auto no-repeat;
 }
 .gay #rainbow { display: block; }
 .gay .glow { display: none; } /* every letter is already lit */

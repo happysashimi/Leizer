@@ -327,10 +327,10 @@ function hidePanel() {
 
 // ---------- menu windows ----------
 // Colours, Sync and the lyrics search each open in a small window of their own above the panel.
-// Text opens four at once (size, colour, font, romanisation) in a grid; those rest as big labels
+// Text opens three at once (size, font, romanisation) in a grid; those rest as big labels
 // and show their controls while the mouse is on them. Clicking anywhere else closes them all.
 const MENU_SIZE = { colours: [440, 246], sync: [420, 232], search: [480, 392] };
-const GROUPS = { text: ['size', 'colours', 'font', 'lang'] }; // a letter that opens several windows
+const GROUPS = { text: ['size', 'font', 'lang'] }; // a letter that opens several windows (colour has its own letter, E)
 const TILE = [420, 236], GAP = 12; // the size of each window in a group, and the space between them
 let menus = []; // [{ name, win }] for the open menu windows
 let menuKey = null; // the letter (or the record) they belong to
@@ -367,7 +367,11 @@ function menuSpots(names) {
   if (y0 < wa.y) { x0 = p.x - 10 - totalW; y0 = p.y; if (x0 < wa.x) x0 = p.x + p.width + 10; }
   x0 = clamp(x0, wa.x, wa.x + wa.width - totalW);
   y0 = clamp(y0, wa.y, wa.y + wa.height - totalH);
-  return names.map((name, i) => ({ name, x: x0 + (i % cols) * (w + GAP), y: y0 + Math.floor(i / cols) * (h + GAP), w, h }));
+  // an odd last window goes in the right column, next to the panel
+  return names.map((name, i) => {
+    const col = i === names.length - 1 && names.length % cols ? cols - 1 : i % cols;
+    return { name, x: x0 + col * (w + GAP), y: y0 + Math.floor(i / cols) * (h + GAP), w, h };
+  });
 }
 function openMenu(key) {
   const names = GROUPS[key] || (MENU_SIZE[key] ? [key] : null);

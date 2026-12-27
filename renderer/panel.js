@@ -39,12 +39,13 @@ function hoverable(el, what) {
   el.addEventListener('mouseleave', () => { if (hover === what) hover = null; paint(); });
 }
 
-// lit letters: the one under the mouse, the one whose menu is open, and the ones that are switched on
+// fully lit: switched on (locked in, lyrics hidden) or its menu is open. Half lit: just the mouse on it.
 function paint() {
   if (!state) return;
   for (const L of LETTERS) {
-    const lit = L === hover || L.key === state.menu || (L.key === 'lockin' && state.locked) || (L.key === 'toggle' && !state.visible);
-    L.glow.classList.toggle('on', lit);
+    const on = L.key === state.menu || (L.key === 'lockin' && state.locked) || (L.key === 'toggle' && !state.visible);
+    L.glow.classList.toggle('on', on);
+    L.glow.classList.toggle('hover', !on && L === hover);
   }
   document.body.classList.toggle('disc-hover', hover === DISC || state.menu === 'search');
   const tag = $('tag');
