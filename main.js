@@ -771,10 +771,12 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'close': hidePanel(); break;
     case 'quit': app.quit(); break;
     // dragging the bare cover moves the panel with the mouse
-    case 'dragstart': if (fromPanel) { closeMenus(); panelDrag = { cursor: screen.getCursorScreenPoint(), at: panel.getPosition() }; } break;
+    case 'dragstart': if (fromPanel) { closeMenus(); panelDrag = { cursor: screen.getCursorScreenPoint(), at: panel.getBounds() }; } break;
     case 'dragmove': if (fromPanel && panelDrag) {
-      const c = screen.getCursorScreenPoint();
-      panel.setPosition(panelDrag.at[0] + c.x - panelDrag.cursor.x, panelDrag.at[1] + c.y - panelDrag.cursor.y);
+      // the size is given every time: on a scaled screen (150%) Windows grows a moved window by a pixel per
+      // move, which made the panel creep away from the mouse the longer you dragged
+      const c = screen.getCursorScreenPoint(), a = panelDrag.at;
+      panel.setBounds({ x: a.x + c.x - panelDrag.cursor.x, y: a.y + c.y - panelDrag.cursor.y, width: a.width, height: a.height });
     } break;
     case 'dragend': if (fromPanel && panelDrag) { panelDrag = null; if (arg) panelDragged(); } break;
   }
