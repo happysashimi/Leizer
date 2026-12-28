@@ -665,6 +665,7 @@ function menuWindow(spot, group) {
     win.webContents.on('did-finish-load', () => {
       if (win.isDestroyed()) return;
       win.webContents.send('panel', panelState());
+      if (!win.inner) { const o = win.getBounds(), c = win.getContentBounds(); win.inner = { dx: c.x - o.x, dy: c.y - o.y, w: c.width, h: c.height }; } // before it's ever moved, so it's exact
       win.showInactive(); // the panel keeps the focus, so they all show without one stealing it from another
     });
     win.loadFile(path.join(__dirname, 'renderer', 'menu.html'), { query: group ? { menu: spot.name, idle: '1' } : { menu: spot.name } });
@@ -727,32 +728,74 @@ function togglePanel() {
   panel.show();
   panel.focus();
 }
-let panelDrag = null; // { cursor, at, trail } while the cover is being dragged
-// Momentum: let go while the mouse is still moving fast and the panel keeps going, slowing down, and bumps
+// Dragging: the panel by its bare cover, the small windows by their title. Done by hand rather than by
+// Windows, so each move can give the window's exact size (on a scaled screen, 150%, Windows grows a moved
+// window by a pixel per move, which made it creep away from the mouse) and so a flick can carry on.
+// Momentum: let go while the mouse is still moving fast and the window keeps going, slowing down, and bumps
 // off the screen's edges. "Fast" is relative to the panel: about two of its widths a second. (Positions are
 // already in scaled pixels, so this feels the same at 100% or 150%.)
 const FLING_SPEED = (PANEL_W * 2) / 1000; // pixels a millisecond
 const FRICTION = 0.9965;                   // speed kept per millisecond
-let glide = null;
-function stopGlide() { if (glide) { clearInterval(glide); glide = null; } }
-function startGlide(vx, vy) {
-  stopGlide();
-  const width = PANEL_W, height = PANEL_H; // its fixed size: on a scaled screen Windows can report a pixel more
-  let [x, y] = panel.getPosition(), t0 = Date.now();
-  glide = setInterval(() => {
-    if (!panel || panel.isDestroyed() || !panel.isVisible()) return stopGlide();
+const drags = new Map();  // window → { cursor, at, trail } while it's held
+const glides = new Map(); // window → its timer while it coasts
+// Put a window at x, y at its fixed size, never a size read back from Windows (it can report a pixel more).
+// The small windows have a thin invisible border, so their inside is placed, at its size when they first showed.
+function placeAt(w, x, y) {
+  if (w === panel) return w.setBounds({ x, y, width: PANEL_W, height: PANEL_H });
+  const i = w.inner;
+  if (!i) return w.setPosition(x, y);
+  w.setContentBounds({ x: x + i.dx, y: y + i.dy, width: i.w, height: i.h });
+}
+function fixedSize(w) { return w === panel ? [PANEL_W, PANEL_H] : w.getSize(); } // for keeping it on screen
+function stopGlide(w) {
+  if (!w) { for (const k of [...glides.keys()]) stopGlide(k); return; }
+  clearInterval(glides.get(w));
+  glides.delete(w);
+}
+function settled(w) { if (w === panel) panelDragged(); } // the panel remembers where it was left
+function startGlide(w, vx, vy) {
+  stopGlide(w);
+  const [width, height] = fixedSize(w);
+  let [x, y] = w.getPosition(), t0 = Date.now();
+  glides.set(w, setInterval(() => {
+    if (w.isDestroyed() || !w.isVisible()) return stopGlide(w);
     const now = Date.now(), dt = Math.min(50, now - t0); t0 = now;
     x += vx * dt; y += vy * dt;
     const k = Math.pow(FRICTION, dt); vx *= k; vy *= k;
     const { workArea: wa } = screen.getDisplayMatching({ x: Math.round(x), y: Math.round(y), width, height });
-    const top = wa.y, maxX = wa.x + wa.width - width, maxY = wa.y + wa.height - height;
+    const maxX = wa.x + wa.width - width, maxY = wa.y + wa.height - height;
     if (x < wa.x) { x = wa.x; vx = Math.abs(vx) * 0.45; }
     if (x > maxX) { x = maxX; vx = -Math.abs(vx) * 0.45; }
-    if (y < top) { y = top; vy = Math.abs(vy) * 0.45; }
+    if (y < wa.y) { y = wa.y; vy = Math.abs(vy) * 0.45; }
     if (y > maxY) { y = maxY; vy = -Math.abs(vy) * 0.45; }
-    panel.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
-    if (Math.hypot(vx, vy) < 0.02) { stopGlide(); panelDragged(); } // settled: remember the spot
-  }, 16);
+    placeAt(w, Math.round(x), Math.round(y));
+    if (Math.hypot(vx, vy) < 0.02) { stopGlide(w); settled(w); }
+  }, 16));
+}
+function dragStart(w) {
+  stopGlide(w); // grabbing it mid-glide catches it
+  if (w === panel) closeMenus();
+  const c = screen.getCursorScreenPoint();
+  drags.set(w, { cursor: c, at: w.getPosition(), trail: [{ ...c, t: Date.now() }] });
+}
+function dragMove(w) {
+  const d = drags.get(w);
+  if (!d) return;
+  const c = screen.getCursorScreenPoint(), now = Date.now();
+  d.trail = [...d.trail.filter((p) => now - p.t < 100), { ...c, t: now }]; // the last moment of movement, for momentum
+  placeAt(w, d.at[0] + c.x - d.cursor.x, d.at[1] + c.y - d.cursor.y);
+}
+function dragEnd(w, moved) {
+  const d = drags.get(w);
+  if (!d) return;
+  drags.delete(w);
+  if (!moved) return;
+  // how the mouse was moving in its last 80ms of movement; paused before letting go, it doesn't count
+  const now = Date.now(), end = d.trail[d.trail.length - 1];
+  const tr = d.trail.filter((p) => end.t - p.t <= 80), dt = end.t - tr[0].t;
+  const vx = dt ? (end.x - tr[0].x) / dt : 0, vy = dt ? (end.y - tr[0].y) / dt : 0;
+  if (dt >= 16 && now - end.t < 60 && Math.hypot(vx, vy) > FLING_SPEED) startGlide(w, vx, vy);
+  else settled(w);
 }
 ipcMain.on('panel', (e, name, arg) => {
   const fromPanel = !!panel && e.sender === panel.webContents;
@@ -797,25 +840,10 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'unpick': usePick(null); break;
     case 'close': hidePanel(); break;
     case 'quit': app.quit(); break;
-    // dragging the bare cover moves the panel with the mouse
-    case 'dragstart': if (fromPanel) { stopGlide(); closeMenus(); const c = screen.getCursorScreenPoint(); panelDrag = { cursor: c, at: panel.getBounds(), trail: [{ ...c, t: Date.now() }] }; } break;
-    case 'dragmove': if (fromPanel && panelDrag) {
-      // the size is given every time: on a scaled screen (150%) Windows grows a moved window by a pixel per
-      // move, which made the panel creep away from the mouse the longer you dragged
-      const c = screen.getCursorScreenPoint(), a = panelDrag.at, now = Date.now();
-      panelDrag.trail = [...panelDrag.trail.filter((p) => now - p.t < 100), { ...c, t: now }]; // the last moment of movement, for momentum
-      panel.setBounds({ x: a.x + c.x - panelDrag.cursor.x, y: a.y + c.y - panelDrag.cursor.y, width: PANEL_W, height: PANEL_H });
-    } break;
-    case 'dragend': if (fromPanel && panelDrag) {
-      // how the mouse was moving in its last 80ms of movement; paused before letting go, it doesn't count
-      const now = Date.now(), moves = panelDrag.trail, end = moves[moves.length - 1];
-      const tr = moves.filter((p) => end.t - p.t <= 80);
-      panelDrag = null;
-      const dt = end.t - tr[0].t;
-      const vx = dt ? (end.x - tr[0].x) / dt : 0, vy = dt ? (end.y - tr[0].y) / dt : 0;
-      if (arg && dt >= 16 && now - end.t < 60 && Math.hypot(vx, vy) > FLING_SPEED) startGlide(vx, vy);
-      else if (arg) panelDragged();
-    } break;
+    // dragging: the panel by its bare cover, a small window by its title
+    case 'dragstart': dragStart(fromPanel ? panel : menus[depth].win); break;
+    case 'dragmove': dragMove(fromPanel ? panel : menus[depth].win); break;
+    case 'dragend': dragEnd(fromPanel ? panel : menus[depth].win, !!arg); break;
   }
 });
 

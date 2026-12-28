@@ -93,6 +93,32 @@ const segs = [...document.querySelectorAll('.seg')].map(makeSeg);
 addEventListener('resize', () => segs.forEach((g) => g.update()));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') act('closemenu'); });
 
+// drag the window by its title strip; flick it and it glides (main.js does the moving)
+{
+  const head = document.querySelector('header');
+  let held = null;
+  head.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return; // the ✕ is still a button
+    held = { sx: e.screenX, sy: e.screenY, moved: false };
+    head.setPointerCapture(e.pointerId);
+    head.classList.add('held');
+    act('dragstart');
+  });
+  head.addEventListener('pointermove', (e) => {
+    if (!held || (e.screenX === held.sx && e.screenY === held.sy)) return;
+    held.moved = true;
+    act('dragmove');
+  });
+  const up = () => {
+    if (!held) return;
+    head.classList.remove('held');
+    act('dragend', held.moved);
+    held = null;
+  };
+  head.addEventListener('pointerup', up);
+  head.addEventListener('pointercancel', up);
+}
+
 // one angle for every slant: each block leans by a quarter of its own height (tabs, buttons, boxes alike)
 const SLANTED = 'button:not(.x), header h2, #idle span, .sample, #searchForm input, #gname, select';
 function slant() {
