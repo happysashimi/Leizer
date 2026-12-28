@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leizer — audio visualiser</title>
+<meta name="description" content="Song lyrics typed across your Windows desktop. Free and open source.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Narrow:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --olive: #4f4c42; --ink: #111; --orange: #df9235; --paper: #ece6d6;
+    --cover: min(76vh, 88vw);
+    --heavy: "Anton", "Bahnschrift", "Arial Narrow", sans-serif;
+    --body: "Archivo Narrow", "Bahnschrift", "Arial Narrow", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--olive); color: #fff; font-family: var(--body); }
+  a { color: inherit; }
+
+  /* ---------- the scroll scene: one sticky screen, driven by numbers set from p (0..1) ---------- */
+  #scene { height: 560vh; position: relative; }
+  #stage { position: sticky; top: 0; height: 100vh; overflow: hidden; perspective: 1800px; }
+
+  #title {
+    position: absolute; left: 50%; top: 7vh; width: min(90vw, 150vh);
+    transform: translate(-50%, calc(var(--up, 0) * -40vh)); opacity: var(--fade, 1);
+    will-change: transform, opacity;
+  }
+  #title img { width: 100%; display: block; }
+
+  /* the record out in the open: rises, shrinks to fit the sleeve, stops turning, then the sleeve swallows it */
+  #disc {
+    position: absolute; left: 50%; top: 100vh; width: min(64vw, 96vh); aspect-ratio: 1;
+    transform: translate(-50%, calc(-50% - var(--rise, 0) * 50vh)) scale(var(--shrink, 1));
+    will-change: transform;
+  }
+  #disc img { width: 100%; display: block; animation: spin 4s linear infinite; }
+  .tucked #disc { visibility: hidden; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #hint {
+    position: absolute; right: 3vw; bottom: 3vh;
+    font: 700 13px var(--body); letter-spacing: 0.3em; text-transform: uppercase;
+    background: var(--ink); padding: 6px 12px 7px; opacity: var(--fade, 1);
+  }
+
+  /* ---------- the sleeve: front, the inside of the front, the record inside, and the back ---------- */
+  #sleeve {
+    position: absolute; left: 50%; top: 50%; width: var(--cover); height: var(--cover);
+    transform: translate(-50%, calc(-50% + var(--slide, 1) * 110vh)) rotateY(calc(var(--flip, 0) * 180deg));
+    transform-style: preserve-3d; will-change: transform;
+  }
+  .face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
+  /* the thumb notch: a half circle cut out of the top edge, through both sides, so the record shows through it */
+  #front, #back, #lining {
+    --notch: radial-gradient(circle at 50% 0, transparent calc(var(--cover) * 0.09), #000 calc(var(--cover) * 0.09 + 0.5px));
+    -webkit-mask: var(--notch); mask: var(--notch);
+  }
+  #front { transform: translateZ(2px); }
+  #lining { transform: translateZ(1px) rotateY(180deg); background: #1d1c18; } /* seen through the back's window */
+  #inner { position: absolute; left: 4%; top: 4%; width: 92%; height: 92%; } /* the record inside: still */
+  #inner img { width: 100%; display: block; }
+  #stage:not(.tucked) #inner { visibility: hidden; } /* until then the notch shows the real record sliding in */
+  #back { transform: rotateY(180deg) translateZ(2px); }
+  #shadow { position: absolute; inset: 0; transform: translateZ(-3px); box-shadow: 0 2.5vh 6vh rgba(0,0,0,0.45); }
+
+  /* front: orange, big black type, both buttons on one line at the bottom */
+  #front {
+    background: var(--orange); color: var(--ink); padding: calc(var(--cover) * 0.05); padding-top: calc(var(--cover) * 0.12); /* clear of the notch */
+    display: flex; flex-direction: column; gap: calc(var(--cover) * 0.035);
+  }
+  .flipped #front { pointer-events: none; }
+  /* the title sits small in the top corner, like on a record sleeve; the open space below is left for a picture */
+  #front h1 {
+    margin: 0; font: calc(var(--cover) * 0.16) / 0.86 var(--heavy); align-self: flex-start;
+    text-transform: uppercase; white-space: nowrap; letter-spacing: -0.005em;
+  }
+  #front h1 span { position: relative; display: inline-block; }
+  /* ELIZAH and 0.0.5 cut into the big letters, like on the title art */
+  #front h1 i {
+    position: absolute; font: 700 calc(var(--cover) * 0.016) / 1 var(--body); font-style: normal;
+    letter-spacing: 0.12em; color: var(--orange);
+  }
+  #elizah { left: 29%; bottom: 10%; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); } /* centred in the stem of the L */
+  #ver { right: 9%; top: 5%; } /* on the top bar of the Z */
+  #front .sub { margin-top: calc(var(--cover) * -0.025); font: calc(var(--cover) * 0.034) / 1 var(--heavy); text-transform: uppercase; letter-spacing: 0.03em; }
+  #front .say { margin: auto 0 0; padding-top: calc(var(--cover) * 0.025); border-top: calc(var(--cover) * 0.014) solid var(--ink);
+    font: calc(var(--cover) * 0.062) / 0.95 var(--heavy); text-transform: uppercase; max-width: 80%; }
+  #front .btns { margin-top: calc(var(--cover) * 0.01); display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--cover) * 0.02); }
+  .btn {
+    display: flex; justify-content: space-between; align-items: center; text-decoration: none;
+    font: calc(var(--cover) * 0.045) / 1 var(--heavy); text-transform: uppercase; letter-spacing: 0.02em;
+    padding: calc(var(--cover) * 0.022) calc(var(--cover) * 0.028); border: calc(var(--cover) * 0.007) solid var(--ink);
+    transition: background 0.12s, color 0.12s;
+  }
+  .btn.solid { background: var(--ink); color: #fff; }
+  .btn.solid:hover { background: #fff; color: var(--ink); }
+  .btn.hollow:hover { background: var(--ink); color: var(--orange); }
+  /* phones and tablets: Leizer is Windows only, so the download is switched off */
+  .off, .off:hover { cursor: not-allowed; }
+  .btn.solid.off, .btn.solid.off:hover { background: repeating-linear-gradient(-45deg, var(--ink) 0 calc(var(--cover) * 0.012), var(--orange) 0 calc(var(--cover) * 0.026)); color: var(--ink); }
+  .btn.off span, #name nav a.off span { background: var(--orange); padding: 0.12em 0.25em; }
+  .off span { white-space: nowrap; }
+  #name nav a.off, #name nav a.off:hover { background: repeating-linear-gradient(-45deg, var(--ink) 0 8px, transparent 0 16px); color: var(--ink); }
+
+  /* back: paper on the top half, a plastic window on the bottom half with the record behind it */
+  #back { color: var(--ink); }
+  #notes {
+    position: absolute; left: 0; right: 0; top: 0; height: calc(50% + 2px + var(--cover) * 0.012); background: var(--paper); z-index: 1; /* reaches down to the glass: one clean edge, no slit at the seam */
+    padding: calc(var(--cover) * 0.05); padding-top: calc(var(--cover) * 0.115); display: flex; flex-direction: column;
+  }
+  #notes h2 { margin: 0 0 calc(var(--cover) * 0.02); font: calc(var(--cover) * 0.085) / 0.9 var(--heavy); text-transform: uppercase; }
+  #notes p { margin: 0; font: 500 calc(var(--cover) * 0.03) / 1.3 var(--body); }
+  /* printed on the plastic, over the record */
+  #plastic .foot { position: absolute; left: calc(var(--cover) * 0.05); right: calc(var(--cover) * 0.05); bottom: calc(var(--cover) * 0.045);
+    color: #f4efe2; text-shadow: 0 1px 3px rgba(0,0,0,0.6); display: flex; justify-content: space-between; align-items: end;
+    font: 700 calc(var(--cover) * 0.022) var(--body); letter-spacing: 0.15em; text-transform: uppercase; }
+  #plastic .foot b { font: calc(var(--cover) * 0.06) / 0.8 var(--heavy); letter-spacing: 0; }
+  #plastic {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 50%;
+    background:
+      linear-gradient(160deg, transparent 20%, rgba(255,255,255,0.32) 26%, transparent 33%,
+                      transparent 62%, rgba(255,255,255,0.2) 66%, transparent 70%),
+      linear-gradient(180deg, rgba(255,255,255,0.2), rgba(190,205,215,0.1) 55%, rgba(255,255,255,0.18));
+    border-top: 2px solid rgba(255,255,255,0.75);
+    box-shadow: inset 0 0 0 calc(var(--cover) * 0.012) var(--paper); /* the paper frame round the window: solid, nothing shows through it */
+  }
+
+  /* ---------- below the sleeve: the gallery ---------- */
+  #gallery { padding: 14vh 5vw 10vh; display: grid; gap: 9vh; max-width: 1500px; margin: 0 auto; }
+  .shot { margin: 0; opacity: 0; transform: translateY(8vh); transition: opacity 0.7s, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .shot.in { opacity: 1; transform: none; }
+  .shot .frame { border: 10px solid var(--ink); background: var(--ink); box-shadow: 18px 18px 0 var(--ink); }
+  .shot img, .shot iframe { display: block; width: 100%; }
+  .shot iframe { aspect-ratio: 16 / 9; height: auto; border: 0; }
+  .shot .frame { position: relative; }
+  .credit {
+    position: absolute; left: -24px; bottom: -24px; display: grid; gap: 6px; padding: 14px 20px 12px;
+    background: var(--orange); color: var(--ink); border: 6px solid var(--ink); box-shadow: 10px 10px 0 var(--ink);
+    font: clamp(18px, 2.2vw, 30px) / 0.95 var(--heavy); text-transform: uppercase;
+    visibility: hidden; pointer-events: none; z-index: 1;
+  }
+  .credit .k { display: inline-block; min-width: 4.6em; margin-right: 12px; font: 700 12px / 1 var(--body); letter-spacing: 0.25em; vertical-align: 0.35em; }
+  .frame:hover .credit { visibility: visible; }
+  @media (hover: none) { /* touch screens can't hover: the slab sits under the picture instead */
+    .credit { position: static; visibility: visible; box-shadow: none; border-width: 0; border-top: 6px solid var(--ink); font-size: 18px; padding: 10px 12px; }
+  }
+  .shot figcaption {
+    margin-top: 26px; display: flex; gap: 18px; align-items: baseline;
+    font: 700 15px var(--body); letter-spacing: 0.2em; text-transform: uppercase;
+  }
+  .shot figcaption b { font: 44px / 1 var(--heavy); letter-spacing: 0; }
+  .shot:nth-child(even) { width: 82%; justify-self: end; }
+  .shot:nth-child(odd):not(:first-child) { width: 82%; }
+
+  .shot .frame.empty {
+    aspect-ratio: 16 / 9; display: grid; place-items: center; background: transparent; border-style: dashed; border-color: rgba(17,17,17,0.6);
+    font: 700 15px var(--body); letter-spacing: 0.3em; text-transform: uppercase; color: rgba(255,255,255,0.45);
+  }
+
+  /* 07: the name, word by word */
+  #name { height: 560vh; position: relative; }
+  #name .pin { position: sticky; top: 0; height: 100vh; overflow: hidden; }
+  /* the words fade out towards the top, so they never run under the 07 heading */
+  #name .view { position: absolute; inset: 0;
+    -webkit-mask: linear-gradient(transparent 12vh, #000 30vh); mask: linear-gradient(transparent 12vh, #000 30vh); }
+  #name .strip { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(calc(-1px * var(--y, 0))); will-change: transform; }
+  #name .step {
+    text-align: center; font: min(12vw, 20vh) / 1.05 var(--heavy); text-transform: uppercase; white-space: nowrap;
+    padding: 3vh 0; opacity: var(--o, 0.12);
+  }
+  #name .arrow { font-size: min(8vw, 12vh); }
+  #name .cap { /* the heading of 07, there from the start */
+    position: absolute; left: 0; right: 0; top: 7vh; display: flex; justify-content: center; gap: 18px; align-items: baseline;
+    font: 700 15px var(--body); letter-spacing: 0.2em; text-transform: uppercase; opacity: var(--cap, 1); z-index: 1;
+  }
+  #name .cap b { font: 44px / 1 var(--heavy); letter-spacing: 0; }
+
+  /* the last word lands bottom left as the outlined LEIZER, and the page ends there */
+  #name .word { display: inline-block; transform-origin: 0 100%; will-change: transform; }
+  #name nav { position: absolute; right: 5vw; bottom: 8vh; opacity: var(--end, 0); }
+  @media (max-width: 700px) { /* narrow: the buttons sit above the word instead of beside it */
+    #name nav { left: 5vw; right: auto; bottom: calc(8vh + 22vw * 1.05 + 20px); }
+  }
+  #name nav { display: grid; gap: 10px; font: 700 15px var(--body); letter-spacing: 0.2em; text-transform: uppercase; }
+  #name nav a { text-decoration: none; background: var(--ink); padding: 10px 14px; }
+  #name nav a:hover { background: #fff; color: var(--ink); }
+
+  /* tall phone screens: title lower, record bigger, so the first screen is full */
+  @media (max-aspect-ratio: 3/4) {
+    #title { top: 22vh; }
+    #disc { width: 120vw; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #disc img { animation: none; }
+    .shot { transition: none; }
+  }
+  /* ---------- side B: the secret page, double-click the record. Kept plain on purpose ---------- */
+  #sideb {
+    position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--ink); color: #fff;
+    opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0.35s;
+  }
+  #sideb.open { opacity: 1; visibility: visible; }
+  #sideb .wrap { max-width: 760px; margin: 0 auto; padding: 12vh 6vw 14vh; }
+  #sideb h2 { margin: 0; font: min(14vw, 96px) / 0.9 var(--heavy); text-transform: uppercase; }
+  #sideb .why { margin: 16px 0 0; font: 500 18px / 1.45 var(--body); color: #a9a597; }
+  #sideb h4 { margin: 56px 0 6px; font: 700 13px var(--body); letter-spacing: 0.25em; text-transform: uppercase; color: var(--orange); }
+  #sideb ul { list-style: none; margin: 0; padding: 0; }
+  #sideb li { padding: 14px 0; border-top: 1px solid #2a2925; font: 500 17px / 1.45 var(--body); color: #cfcabb; }
+  #sideb li b { display: block; color: #fff; font: 24px / 1.1 var(--heavy); text-transform: uppercase; letter-spacing: 0.01em; margin-bottom: 3px; }
+  #sideb .x {
+    position: fixed; right: 3vw; top: 3vh; border: 0; cursor: pointer; padding: 8px 12px; background: transparent; color: #a9a597;
+    font: 700 13px var(--body); letter-spacing: 0.25em; text-transform: uppercase;
+  }
+  #sideb .x:hover { color: #fff; }
+  body.b-open { overflow: hidden; }
+  @media (prefers-reduced-motion: reduce) { #sideb { transition: none; } }
+</style>
+</head>
+<body>
+
+<div id="scene">
+  <div id="stage">
+    <div id="title"><img src="img/title.png?v=0.0.5" alt="LEIZER — audio visualiser, by ELIZAH, version 0.0.5"></div>
+    <div id="disc"><img src="img/vinyl.png" alt=""></div>
+    <div id="hint">Scroll</div>
+
+    <div id="sleeve">
+      <div id="shadow"></div>
+      <div class="face" id="lining"></div>
+      <div id="inner"><img src="img/vinyl.png" alt=""></div>
+
+      <section class="face" id="front">
+        <h1><span>L<i id="elizah">ELIZAH</i></span>EI<span>Z<i id="ver">0.0.5</i></span>ER</h1>
+        <div class="sub">Audio visualiser</div>
+        <p class="say">Song lyrics typed across your Windows desktop.</p>
+        <div class="btns">
+          <a class="btn solid" data-dl href="https://github.com/happysashimi/Leizer/releases/download/UI/Leizer-v1-Setup-0.0.5.exe">Download <span>↓</span></a>
+          <a class="btn hollow" href="https://github.com/happysashimi/Leizer" target="_blank" rel="noopener">GitHub <span>↗</span></a>
+        </div>
+      </section>
+
+      <section class="face" id="back">
+        <div id="notes">
+          <h2>Lyrics, everywhere</h2>
+          <p>Play a song on Spotify, YouTube or most other players. Instead of a lyrics box at the bottom of your screen, Leizer types them straight across your desktop, and you can click right through them.</p>
+        </div>
+        <div id="plastic"><div class="foot"><span>Lyrics from LRCLIB</span><b>LEIZER</b></div></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<main id="gallery">
+  <figure class="shot">
+    <div class="frame"><iframe src="https://www.youtube-nocookie.com/embed/rEDzrXdzXwM" title="Leizer video" loading="lazy"
+      allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>
+    <figcaption><b>00</b> Watch it run</figcaption>
+  </figure>
+  <figure class="shot"><div class="frame"><img src="img/shot2.png" alt="Lyrics typed over a Windows desktop" loading="lazy"><div class="credit"><div><span class="k">Image</span>Lively Wallpaper</div><div><span class="k">Lyrics</span>Water the Roses</div></div></div><figcaption><b>01</b> Over your desktop</figcaption></figure>
+  <figure class="shot"><div class="frame"><img src="img/shot3.png" alt="Lyrics around a YouTube Music player" loading="lazy"><div class="credit"><div><span class="k">Image</span>YouTube Music</div><div><span class="k">Lyrics</span><span lang="zh">铁花飞</span> (Tie Hua Fei)</div></div></div><figcaption><b>02</b> Around your player</figcaption></figure>
+  <figure class="shot"><div class="frame"><img src="img/shot4.png" alt="Leizer screenshot" loading="lazy"><div class="credit"><div><span class="k">Image</span>YouTube Music</div><div><span class="k">Lyrics</span>Shape of You</div></div></div><figcaption><b>03</b> Right on top of the music video</figcaption></figure>
+  <figure class="shot"><div class="frame"><img src="img/gaming.png" alt="Leizer lyrics over a game boss fight" loading="lazy"><div class="credit"><div><span class="k">Image</span>Limbus Company</div><div><span class="k">Lyrics</span><span lang="ja">ヤラララ</span> (YARARARA)</div></div></div><figcaption><b>04</b> When gaming</figcaption></figure>
+  <figure class="shot"><div class="frame"><img src="img/studying.png" alt="Leizer lyrics beside a class assignment" loading="lazy"><div class="credit"><div><span class="k">Image</span>Google Classroom</div><div><span class="k">Lyrics</span>Kickback</div></div></div><figcaption><b>05</b> When &ldquo;studying&rdquo;</figcaption></figure>
+  <figure class="shot"><div class="frame"><img src="img/working.png" alt="Leizer lyrics over a code editor" loading="lazy"><div class="credit"><div><span class="k">Image</span>VS Code, Hideaways (a site built for my mom)</div><div><span class="k">Lyrics</span>Judas, Lady Gaga</div></div></div><figcaption><b>06</b> When working</figcaption></figure>
+</main>
+
+<!-- 07: where the name comes from, one step per scroll -->
+<section id="name">
+  <div class="pin">
+    <div class="view"><div class="strip">
+      <div class="step">Audio visualiser</div><div class="step arrow">↓</div>
+      <div class="step">Audioliser</div><div class="step arrow">↓</div>
+      <div class="step">Audioleizer</div><div class="step arrow">↓</div>
+      <div class="step last"><span class="word">Leizer</span></div>
+    </div></div>
+    <div class="cap"><b>07</b> Just trust me, it's peak</div>
+    <nav>
+    <a data-dl href="https://github.com/happysashimi/Leizer/releases/download/UI/Leizer-v1-Setup-0.0.5.exe">Download 0.0.5 ↓</a>
+    <a href="https://github.com/happysashimi/Leizer" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </div>
+</section>
+
+<!-- side B: double-click the record -->
+<section id="sideb" aria-hidden="true" aria-label="Side B: coming in 0.0.6">
+  <button class="x" type="button">Close ✕</button>
+  <div class="wrap">
+    <h2>Side B</h2>
+    <p class="why">What's coming in 0.0.6. It all already runs, it just isn't in a download yet.</p>
+    <h4>Already in</h4>
+    <ul>
+      <li><b>A whole new look</b>The tray menu is now the LEIZER title itself: every letter is a setting, and each one opens its own little windows.</li>
+      <li><b>Lyrics search</b>Wrong lyrics, or none? Click the record and pick the right version.</li>
+      <li><b>Romanisation</b>Japanese, Chinese, Korean and Russian lyrics in the Latin alphabet, if you like.</li>
+      <li><b>Six fonts</b>Serif, Sans, Mono, Hand, Poster and Brutal.</li>
+      <li><b>Text size</b>Bigger or smaller, live.</li>
+      <li><b>100+ text improvements</b>Hundreds of small fixes to how lines are split, timed, placed and typed.</li>
+    </ul>
+    <h4>Lyrics and language</h4>
+    <ul>
+      <li><b>Translation</b>Lyrics in 17 languages, saved per song so the second play is instant. Works with or without romanisation.</li>
+      <li><b>Three ways to show it</b>Under the original, instead of it, or taking turns with it.</li>
+      <li><b>The language wheel</b>Pick a language by spinning a wheel and landing it in the box. Fling it, it coasts.</li>
+      <li><b>Subtitles</b>One plain line at the bottom. Boring, but a friend asked.</li>
+      <li><b>Hahaha stays hahaha</b>Laughs and "na na na" no longer get turned into Japanese.</li>
+    </ul>
+    <h4>Colours</h4>
+    <ul>
+      <li><b>Gradients</b>Colours flow across every line. Leizer, Redline, Unity, Tidal wave and Sol come ready.</li>
+      <li><b>Gradient editor</b>Click the bar to add a colour, drag it to move it, drag it off to remove it. Left to right, corner to corner, top to bottom, or from the middle.</li>
+      <li><b>Name and save yours</b>Keep the ones you make, named whatever you like.</li>
+      <li><b>Live preview</b>Nothing playing? A few made-up lines play while you change things, so you see it straight away.</li>
+    </ul>
+    <h4>Display</h4>
+    <ul>
+      <li><b>Every screen</b>The main screen, all of them at once, or the one you pick.</li>
+      <li><b>Where lines land</b>Anywhere, the top, the middle or the bottom of the screen.</li>
+      <li><b>Your own area</b>Draw a box and lyrics stay inside it.</li>
+    </ul>
+    <h4>Handy</h4>
+    <ul>
+      <li><b>Save your setup</b>Your look, colours, positions and sync fixes to a file, and back again on another PC.</li>
+      <li><b>Flick it</b>Every window has momentum: throw it and it glides, slows, and bumps off the edges.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+  // One number drives the whole scene: p goes 0 → 1 while the sticky stage is pinned.
+  const scene = document.getElementById('scene'), stage = document.getElementById('stage');
+  const sleeve = document.getElementById('sleeve'), disc = document.getElementById('disc');
+  const spinning = disc.querySelector('img'), inner = document.querySelector('#inner img');
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const span = (p, a, b) => clamp((p - a) / (b - a));
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
+  const inOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  function frame() {
+    const r = scene.getBoundingClientRect();
+    const p = clamp(-r.top / (r.height - innerHeight));
+    const s = stage.style;
+    // 1. the words drift up and fade; the record climbs half a screen and shrinks to the size of the record in the sleeve,
+    //    so it never pokes out past the sleeve's sides
+    const a = ease(span(p, 0, 0.22));
+    s.setProperty('--up', a);
+    s.setProperty('--fade', 1 - span(p, 0, 0.16));
+    s.setProperty('--rise', a);
+    const fit = Math.min(1, (sleeve.offsetWidth * 0.92) / disc.offsetWidth);
+    s.setProperty('--shrink', 1 - (1 - fit) * a);
+    // 2. the sleeve slides up and the record goes down into it, still turning until it is all the way in
+    const b = ease(span(p, 0.22, 0.44));
+    s.setProperty('--slide', 1 - b);
+    const tucked = b >= 1;
+    if (tucked && !stage.classList.contains('tucked')) inner.style.transform = getComputedStyle(spinning).transform; // same angle, no jump
+    stage.classList.toggle('tucked', tucked);
+    // 3. hold, then flip to the back: the record is inside, seen through the plastic
+    const c = inOut(span(p, 0.55, 0.78));
+    s.setProperty('--flip', c);
+    stage.classList.toggle('flipped', c > 0.5);
+  }
+  let queued = false;
+  const onScroll = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; frame(); }); } };
+  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', onScroll);
+  frame();
+
+  // 07: the strip slides so the current step sits in the middle; the others fade back
+  const name = document.getElementById('name'), strip = name.querySelector('.strip'), steps = [...name.querySelectorAll('.step')];
+  const word = name.querySelector('.word'), nav = name.querySelector('nav');
+  function nameFrame() {
+    const r = name.getBoundingClientRect();
+    const q = clamp(-r.top / (r.height - innerHeight));
+    const t = span(q, 0, 0.72) * (steps.length - 1);   // the words, one by one
+    const lin = span(q, 0.74, 1);                       // then LEIZER drops to the bottom first,
+    const k = inOut(lin);                               // and slides left into place as the outline
+    const ky = inOut(span(lin, 0, 0.55)), kx = inOut(span(lin, 0.45, 1));
+    const i = Math.min(steps.length - 2, Math.floor(t)), f = t - i;
+    const mid = (el) => el.offsetTop + el.offsetHeight / 2;
+    strip.style.setProperty('--y', mid(steps[i]) + (mid(steps[i + 1]) - mid(steps[i])) * inOut(f));
+    steps.forEach((el, k) => el.style.setProperty('--o', Math.max(0.12, 1 - Math.abs(k - t) * 0.9)));
+    // where LEIZER sits untransformed, and where it ends: bottom left, outlined, footer size
+    word.style.transform = 'none';
+    const w = word.getBoundingClientRect();
+    const big = Math.min(innerWidth * 0.22, 260), now = parseFloat(getComputedStyle(word).fontSize);
+    const sc = 1 + (big / now - 1) * kx;
+    const dx = (innerWidth * 0.05 - w.left) * kx, dy = (innerHeight * 0.92 - w.bottom) * ky;
+    word.style.transform = 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sc + ')';
+    word.style.color = 'rgba(255,255,255,' + (1 - k) + ')';
+    word.style.webkitTextStroke = k > 0 ? (2 / sc) + 'px #fff' : '';
+    if (k > 0) steps.forEach((el) => { if (el !== steps[steps.length - 1]) el.style.setProperty('--o', 0.12 * (1 - k)); });
+    name.style.setProperty('--cap', 1 - k);
+    // on narrow screens the buttons sit above the word, so they wait until it has dropped past them
+    const end = innerWidth <= 700 ? span(ky, 0.9, 1) : k;
+    name.style.setProperty('--end', end);
+    nav.style.pointerEvents = end > 0.5 ? '' : 'none';
+  }
+  addEventListener('scroll', () => requestAnimationFrame(nameFrame), { passive: true });
+  addEventListener('resize', nameFrame);
+  nameFrame();
+
+  // phones and tablets can't run Leizer yet: swap the download for a note
+  const ua = navigator.userAgent;
+  const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
+    || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // iPads that call themselves Macs
+  if (mobile) document.querySelectorAll('[data-dl]').forEach((a) => {
+    a.removeAttribute('href'); a.classList.add('off'); a.setAttribute('aria-disabled', 'true');
+    a.title = 'Leizer runs on Windows PCs. No phone or tablet version yet.';
+    a.innerHTML = a.closest('#front') ? '<span>PC only</span><span>✕</span>' : '<span>Windows PC only</span>';
+  });
+
+  // gallery pieces slide in as they arrive
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.15 });
+  document.querySelectorAll('.shot').forEach((el) => io.observe(el));
+  // side B: click the big record twice and the secret page slides up
+  const sideB = document.getElementById('sideb');
+  function flipSide(open) {
+    sideB.classList.toggle('open', open);
+    sideB.setAttribute('aria-hidden', String(!open));
+    document.body.classList.toggle('b-open', open);
+    if (open) sideB.scrollTop = 0;
+  }
+  let taps = 0, tapTimer = null;
+  disc.addEventListener('click', () => { // two clicks close together: works on touch too
+    taps++; clearTimeout(tapTimer);
+    if (taps >= 2) { taps = 0; flipSide(true); } else tapTimer = setTimeout(() => { taps = 0; }, 450);
+  });
+  sideB.querySelector('.x').addEventListener('click', () => flipSide(false));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && sideB.classList.contains('open')) flipSide(false); });
+</script>
+</body>
+</html>
