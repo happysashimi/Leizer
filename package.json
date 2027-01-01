@@ -9,7 +9,10 @@
   "scripts": {
     "start": "electron .",
     "build:bridge": "powershell -ExecutionPolicy Bypass -File build-bridge.ps1",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "test": "node --test test/mac-state.test.js",
+    "build:bridge:mac": "bash build-bridge-mac.sh",
+    "dist:mac": "electron-builder --mac dmg --arm64 --x64 --publish never"
   },
   "build": {
     "appId": "com.leizer.v1",
@@ -26,14 +29,12 @@
       "romanize.js",
       "translate.js",
       "source.js",
+      "mac.js",
+      "mac-state.js",
       "renderer/**/*",
       "package.json"
     ],
     "extraResources": [
-      {
-        "from": "bridge/media_bridge",
-        "to": "bridge"
-      },
       {
         "from": "TERMS.md",
         "to": "TERMS.txt"
@@ -45,7 +46,13 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "renderer/app.ico"
+      "icon": "renderer/app.ico",
+      "extraResources": [
+        {
+          "from": "bridge/media_bridge",
+          "to": "bridge"
+        }
+      ]
     },
     "nsis": {
       "license": "TERMS.md",
@@ -56,6 +63,23 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Leizer v1",
       "runAfterFinish": true
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "renderer/app.png",
+      "category": "public.app-category.music",
+      "artifactName": "Leizer-v1-${version}-mac-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "LSUIElement": true
+      },
+      "extraResources": [
+        {
+          "from": "bridge/mac",
+          "to": "bridge"
+        }
+      ]
     }
   },
   "devDependencies": {

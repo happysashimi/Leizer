@@ -18,12 +18,12 @@ const COLORS = {
   unknown: '#9b5cff',
 };
 
-const BROWSER = /msedge|chrome|firefox|brave|opera|vivaldi/i;
+const BROWSER = /msedge|edgemac|chrome|firefox|brave|opera|vivaldi|com\.apple\.safari|thebrowser/i;
 
 function fromName(s) {
   if (/youtube/i.test(s)) return 'youtube';
   if (/spotify/i.test(s)) return 'spotify';
-  if (/apple ?music|applemusic|itunes|appleinc/i.test(s)) return 'apple';
+  if (/apple[ .]?music|itunes|appleinc/i.test(s)) return 'apple';
   if (/soundcloud/i.test(s)) return 'soundcloud';
   if (/amazon/i.test(s)) return 'amazon';
   if (/tidal/i.test(s)) return 'tidal';
@@ -52,6 +52,7 @@ foreach ($cls in 'Chrome_WidgetWin_1', 'MozillaWindowClass') {
 }`;
 
 function findTab(title) {
+  if (process.platform !== 'win32') return Promise.resolve(''); // a Mac would ask permission for each browser: not worth it for a bar's colour
   return new Promise((resolve) => {
     const want = title.slice(0, 40);
     execFile(

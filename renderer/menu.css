@@ -13,7 +13,7 @@ body {
   --fill: #df9235;
   display: flex; flex-direction: column; gap: 10px; padding: 0 20px 20px;
   background: #111; color: #fff; box-shadow: inset 0 0 0 2px var(--olive); /* a quiet edge: orange is for the name and the main action */
-  font-family: "Bahnschrift", "Arial Narrow", sans-serif; font-stretch: condensed; font-weight: 700; text-transform: uppercase;
+  font-family: "Bahnschrift", "DIN Condensed", "Arial Narrow", sans-serif; font-stretch: condensed; font-weight: 700; text-transform: uppercase;
 }
 body.deep { background: #ece6d6; color: #111; box-shadow: inset 0 0 0 3px #111; }
 body.gay { --fill: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe41f, #3ddc4a, #2f8bff, #9b4dff); }
@@ -187,6 +187,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px;
 }
 #results .hit-row .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 #results .hit-row .t i { font-style: normal; opacity: 0.65; font-weight: 400; }
+#results .hit-row .t small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; }
+#results .hit-row.lined { height: 54px; }
 #results .hit-row .m { flex: none; font: 700 11px/1 "Bahnschrift", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
 #results .hit-row .m b { display: inline-block; padding: 3px 8px; margin-left: 2px; background: #111; color: #fff; clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); }
 #results .msg { margin: 12px 0 0; text-align: center; font-size: 14px; letter-spacing: 0.06em; opacity: 0.8; }

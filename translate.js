@@ -1,4 +1,5 @@
-// Translates a song's lyrics, line by line, through Google Translate's free web endpoint (no key).
+// Translates a song's lyrics, line by line. A translation somebody already made comes first; Google Translate's
+// free web endpoint (no key) does the lines that are left, or the whole song when there isn't one.
 // Results are kept per song and language in translations.json, so each song is only translated once.
 const fs = require('fs');
 
@@ -34,12 +35,45 @@ async function request(text, to) {
 
 // texts: the song's lines. Returns { lines: [translation or null per line], from } or null.
 // null also when the song is already in that language (nothing to show).
-async function translateSong(key, texts, to) {
+// find: looks for a ready-made translation, gives { lines, source } or null.
+const FIND_TIME = 8000; // longer than this and Google does it; the next play looks again
+async function translateSong(key, texts, to, find = null) {
   const id = `${key}|${to}`;
-  if (cache[id]) return cache[id];
-  const want = texts.map((t, i) => ({ t: (t || '').trim(), i })).filter((x) => x.t && /\p{L}/u.test(x.t));
+  const old = cache[id];
+  // songs Google translated before Leizer looked for ready-made ones get looked up once
+  if (old && (!find || old.via || !old.lines)) return old;
+  let made = null, via = 'Google';
+  if (find) {
+    let timer;
+    const late = new Promise((r) => { timer = setTimeout(() => r('late'), FIND_TIME); });
+    made = await Promise.race([find().catch((e) => (console.error('finding a translation failed', e.message), 'late')), late]);
+    clearTimeout(timer);
+    if (made === 'late') { made = null; via = undefined; }
+  }
+  if (!made && old) { old.via = via; save(); return old; }
+  const out = texts.map((_, i) => (made && made.lines[i]) || null);
+  const want = texts.map((t, i) => ({ t: (t || '').trim(), i })).filter((x) => x.t && /\p{L}/u.test(x.t) && !out[x.i]);
+  if (made) {
+    // the few lines it doesn't have; without Google it's still worth showing
+    const rest = want.length ? await google(want, to).catch(() => null) : null;
+    if (rest) for (const [i, t] of rest.lines) out[i] = t;
+    const result = { lines: out, from: null, via: made.source };
+    if (rest || !want.length) { cache[id] = result; save(); }
+    return result;
+  }
   if (!want.length) return null;
-  const out = texts.map(() => null);
+  const { lines, from } = await google(want, to);
+  for (const [i, t] of lines) out[i] = t;
+  const base = (l) => String(l || '').split('-')[0].toLowerCase();
+  const result = base(from) === base(to) ? { lines: null, from, via } : { lines: out, from, via };
+  cache[id] = result;
+  save();
+  return result;
+}
+
+// want: [{ t: text, i: line number }]. Returns { lines: [[line number, translation]], from }.
+async function google(want, to) {
+  const out = [];
   let from = null;
   // in chunks, so no request is too long
   for (let a = 0; a < want.length;) {
@@ -49,15 +83,11 @@ async function translateSong(key, texts, to) {
     const r = await request(part.map((x) => x.t.replace(/\n/g, ' ')).join('\n'), to);
     from = from || r.from;
     const got = r.text.split('\n');
-    if (got.length === part.length) part.forEach((x, k) => { out[x.i] = got[k].trim(); });
-    else for (const x of part) out[x.i] = (await request(x.t, to)).text.trim(); // lines merged: one by one
+    if (got.length === part.length) part.forEach((x, k) => { out.push([x.i, got[k].trim()]); });
+    else for (const x of part) out.push([x.i, (await request(x.t, to)).text.trim()]); // lines merged: one by one
     a = b;
   }
-  const base = (l) => String(l || '').split('-')[0].toLowerCase();
-  const result = base(from) === base(to) ? { lines: null, from } : { lines: out, from };
-  cache[id] = result;
-  save();
-  return result;
+  return { lines: out, from };
 }
 
 // your own fix for a line's translation

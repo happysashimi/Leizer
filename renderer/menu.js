@@ -12,7 +12,7 @@ document.title = section.dataset.name;
 document.body.classList.toggle('deep', params.has('deep'));
 
 // resting: just the big label; the mouse on the window brings the controls in, leaving puts the label back
-const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Your colours', lockin: 'Lock in', screen: 'Screen', place: 'Position', app: 'Settings', sync: 'Sync', search: 'Lyrics' };
+const LABELS = { size: 'Text size', colours: 'Colours', font: 'Font', lang: 'Romanisation', style: 'Lyrics style', lyrics: 'Language', editor: 'Your colours', lockin: 'Lock in', screen: 'Screen', place: 'Position', app: 'Settings', sync: 'Sync', search: 'Search' };
 $('idleText').textContent = LABELS[NAME] || section.dataset.name;
 $('name').textContent = LABELS[NAME] || section.dataset.name;
 if (params.has('idle')) {
@@ -441,46 +441,58 @@ if (NAME === 'editor') {
   });
 }
 
-// ---------- the record: search for lyrics ----------
+// ---------- the record: search for songs and their lyrics ----------
+// Works with nothing playing too: clicking a result then opens it on YouTube. While a song is on, clicking a
+// result uses its lyrics for that song.
 const q = $('q');
 let searchedFor = null; // the song the search box was filled in for
+let hadSong = null, asked = false, last = null; // last: the results on show
 function songLine(s) { return s.song ? `${s.song.title} ${s.song.artist}`.trim() : ''; }
 function showSearch(s) {
   const can = !!s.song;
-  q.disabled = !can;
-  $('searchBtn').disabled = !can;
-  $('nowFound').textContent = !can ? 'Play a song, then search for its lyrics'
+  $('nowFound').textContent = !can ? 'Find a song by its name or a line you remember. Click it to open YouTube'
     : !s.found ? 'No lyrics found for this song yet'
     : `Showing lyrics from ${s.found}${s.picked ? '' : ', found automatically'}`;
+  $('how').textContent = 'Wrong lyrics? Click the right version below';
   $('how').style.display = can ? '' : 'none';
   $('unpick').style.display = s.picked ? '' : 'none';
-  if (!can) { searchedFor = null; return message('Nothing is playing'); }
+  if (can !== hadSong) { hadSong = can; if (last) showResults(); } // clicking a result now means something else
+  if (!can) { if (!asked) { asked = true; q.focus(); } return; }
   const key = songLine(s);
+  if (key !== searchedFor && q.value.trim() && q.value !== searchedFor) { searchedFor = key; return; } // you're looking for something else: leave it alone
   if (key !== searchedFor) { // a new song: start with its name, and search straight away
     searchedFor = key;
     q.value = key;
-    runSearch();
+    runSearch(true);
     q.focus();
     q.select();
   }
 }
 function message(text) {
+  last = null;
   const p = document.createElement('p');
   p.className = 'msg';
   p.textContent = text;
   $('results').replaceChildren(p);
 }
-function runSearch() {
+function runSearch(auto = false) {
   const text = q.value.trim();
-  if (!text || q.disabled) return;
+  if (!text) return;
   message('Searching…');
-  act('search', text);
+  act('search', { q: text, auto });
 }
 $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
 const length = (sec) => (sec ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '');
-window.bridge.on('results', ({ items, current }) => {
+window.bridge.on('results', (r) => {
+  const { items } = r;
   if (!items) return message('Couldn’t search. Are you online?');
-  if (!items.length) return message('Nothing found. Try fewer words, or the name in its own language');
+  if (!items.length) return message('Nothing found. Try the song’s name, or a longer piece of a line');
+  last = r;
+  showResults();
+  $('results').scrollTop = 0;
+});
+function showResults() {
+  const { items, current } = last, can = !!(state && state.song);
   $('results').replaceChildren(...items.map((it) => {
     const b = document.createElement('button');
     b.className = 'hit-row';
@@ -491,6 +503,7 @@ window.bridge.on('results', ({ items, current }) => {
     const who = document.createElement('i');
     who.textContent = `— ${it.artist}`;
     t.appendChild(who);
+    if (it.line) { const l = document.createElement('small'); l.textContent = `“${it.line}”`; t.appendChild(l); b.classList.add('lined'); } // the words you typed, as sung
     const m = document.createElement('span');
     m.className = 'm';
     m.textContent = length(it.duration);
@@ -500,15 +513,17 @@ window.bridge.on('results', ({ items, current }) => {
     using.textContent = '✓ Showing';
     m.appendChild(using);
     b.append(t, m);
-    b.title = `${it.title} — ${it.artist} (from ${it.from})`;
+    b.title = `${it.title} — ${it.artist} (${can ? `use these lyrics, from ${it.from}` : 'play on YouTube'})`;
     b.addEventListener('click', () => {
+      if (!can) return act('play', { title: it.title, artist: it.artist });
+      last.current = it.id;
       document.querySelectorAll('#results .hit-row').forEach((x) => x.classList.toggle('on', x === b));
       act('pick', it.id);
     });
     return b;
   }));
   slant();
-});
+}
 
 // ---------- state from the app ----------
 window.bridge.on('panel', (s) => {

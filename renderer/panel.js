@@ -1,6 +1,6 @@
 // The tray panel: the LEIZER cover. Each letter is a setting; hover shows its name, click uses it.
 // Drag the bare cover (anywhere that isn't a letter or the record) to move the panel.
-// Colours, Text and Sync open a menu in a window of its own, and so does the record (the lyrics search).
+// Colours, Text and Sync open a menu in a window of its own, and so does the record (the song search).
 // Esc closes the panel.
 const $ = (id) => document.getElementById(id);
 const act = window.bridge.act;
@@ -20,7 +20,7 @@ const LETTERS = [
   { key: 'toggle', x0: 331, x1: 399, cell: [322, 408], name: (s) => (s.visible ? 'Hide lyrics' : 'Show lyrics') },
   { key: 'quit', x0: 417, x1: 496, cell: [408, 497], name: () => 'Quit' },
 ];
-const DISC = { key: 'search', x0: 140, x1: 380, name: () => 'Search lyrics' };
+const DISC = { key: 'search', x0: 140, x1: 380, name: () => 'Search songs' };
 for (const L of LETTERS) {
   // the letter itself, one shape in one colour (white, or lit): the white letters aren't in the cover art,
   // so there's no second edge underneath to peek out

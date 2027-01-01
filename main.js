@@ -1,16 +1,17 @@
 // Electron main process: starts the Python media bridge, looks up lyrics,
 // keeps per-song timing, and drives a transparent, click-through overlay window.
-const { app, BrowserWindow, Tray, nativeImage, screen, globalShortcut, desktopCapturer, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, Tray, screen, globalShortcut, desktopCapturer, shell, dialog, ipcMain } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { findLyrics, splitTitle, setLocalDir, searchLyrics, lyricsById, setPicks, pickFor, forget } = require('./lyrics');
+const { findLyrics, findTranslation, splitTitle, setLocalDir, searchLyrics, lyricsById, setPicks, pickFor, forget } = require('./lyrics');
 const { detectSource } = require('./source');
 const { palette, schemeFor, MODES } = require('./renderer/color');
 const { FONTS } = require('./renderer/fonts');
 const { romanizeSong } = require('./romanize');
 const translator = require('./translate');
+const mac = require('./mac');
 
 // ---------- settings (colour mode) ----------
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
@@ -42,7 +43,7 @@ async function exportSettings(from) {
   dialogOpen = true;
   const r = await dialog.showSaveDialog(from, { title: 'Save Leizer settings', defaultPath: path.join(app.getPath('documents'), 'leizer-settings.json'), filters: [{ name: 'Leizer settings', extensions: ['json'] }] }).finally(() => { dialogOpen = false; });
   if (r.canceled || !r.filePath) return;
-  const { panelSpot, ...rest } = settings;
+  const { panelSpot, askedScreen, ...rest } = settings;
   try {
     fs.writeFileSync(r.filePath, JSON.stringify({ leizer: 1, settings: rest, sync: syncStore }, null, 1));
     toast('Settings saved');
@@ -308,6 +309,7 @@ async function grabOnce() {
 }
 async function sampleScreen() {
   if (sampling || !visible || !lyrics) return;
+  if (!mac.canSeeScreen(settings, saveSettings)) return;
   sampling = true;
   try {
     const f = await grabFrame();
@@ -345,12 +347,13 @@ function targetDisplay() {
 let extras = []; // overlays on the other screens, for "every screen"
 function makeOverlay(bounds) {
   const w = new BrowserWindow({
+    ...mac.WINDOW,
     ...bounds,
     transparent: true, frame: false, resizable: false, movable: false, focusable: false,
     skipTaskbar: true, hasShadow: false, alwaysOnTop: true, show: visible,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
-  w.setAlwaysOnTop(true, 'screen-saver');
+  mac.float(w, 'screen-saver');
   w.setIgnoreMouseEvents(true);
   w.webContents.on('did-finish-load', () => initOverlay(w));
   w.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -400,6 +403,7 @@ function displaysInfo() {
 function createWindow() {
   const { bounds } = targetDisplay();
   win = new BrowserWindow({
+    ...mac.WINDOW,
     ...bounds,
     transparent: true,
     frame: false,
@@ -411,7 +415,8 @@ function createWindow() {
     alwaysOnTop: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
+  mac.float(win, 'screen-saver');
+  if (mac.isMac) win.setBounds(bounds); // it opens below the menu bar; now it may cover it
   win.setIgnoreMouseEvents(true); // clicks go straight through
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
@@ -427,6 +432,7 @@ function lockIn(mode = 'zone') {
   if (lockWin) return lockWin.focus();
   lockMode = mode;
   lockWin = new BrowserWindow({
+    ...mac.WINDOW,
     ...targetDisplay().bounds, // same area as the overlay, so the coordinates match
     show: false,
     transparent: true,
@@ -438,7 +444,7 @@ function lockIn(mode = 'zone') {
     alwaysOnTop: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
-  lockWin.setAlwaysOnTop(true, 'screen-saver');
+  mac.float(lockWin, 'screen-saver');
   lockWin.once('ready-to-show', () => { lockWin.show(); lockWin.focus(); });
   lockWin.on('closed', () => { lockWin = null; });
   lockWin.loadFile(path.join(__dirname, 'renderer', 'lockin.html'), { query: { mode } });
@@ -553,6 +559,7 @@ function panelState() {
 }
 function createPanel() {
   panel = new BrowserWindow({
+    ...mac.WINDOW,
     width: PANEL_W, height: PANEL_H,
     show: false,
     frame: false,
@@ -566,7 +573,7 @@ function createPanel() {
     alwaysOnTop: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
-  panel.setAlwaysOnTop(true, 'pop-up-menu');
+  mac.float(panel, 'pop-up-menu');
   panel.on('blur', groupBlur);
   // the panel moves only when its cover is dragged (the 'drag*' messages below), which saves its spot once, on letting go
   panel.on('closed', () => { panel = null; });
@@ -585,7 +592,7 @@ function hidePanel() {
 // Colours, Sync and the lyrics search each open in a small window of their own above the panel.
 // Text opens three at once (size over font, beside a tall romanisation window); those rest as big labels
 // and show their controls while the mouse is on them. Clicking anywhere else closes them all.
-const MENU_SIZE = { colours: [420, 330], editor: [400, 330], sync: [420, 232], search: [480, 392] };
+const MENU_SIZE = { colours: [420, 330], editor: [400, 330], sync: [420, 232], search: [640, 392] };
 // a letter that opens several windows, column by column from the left (colour has its own letter, E).
 // Text: Size over Font, and beside them Romanisation (which also has the lyrics style), as tall as both.
 const GROUPS = { text: [['size', 'font'], ['lyrics']], lockin: [['lockin', 'screen'], ['place']], sync: [['sync'], ['app']] };
@@ -655,12 +662,13 @@ function openMenu(key) {
 function menuWindow(spot, group) {
   {
     const win = new BrowserWindow({
+      ...mac.WINDOW,
       x: spot.x, y: spot.y, width: spot.w, height: spot.h,
       show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
       skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#111111',
       webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false }, // spins and slides never pause halfway
     });
-    win.setAlwaysOnTop(true, 'pop-up-menu');
+    mac.float(win, 'pop-up-menu');
     win.on('blur', groupBlur);
     win.webContents.on('did-finish-load', () => {
       if (win.isDestroyed()) return;
@@ -836,6 +844,7 @@ ipcMain.on('panel', (e, name, arg) => {
     case 'folder': hidePanel(); fs.mkdirSync(LYRICS_DIR(), { recursive: true }); shell.openPath(LYRICS_DIR()); break;
     case 'startup': if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: !!arg }); updateTray(); } break;
     case 'search': searchFromPanel(arg, e.sender); break;
+    case 'play': playSong(arg); break;
     case 'pick': if (/^(lrclib|netease):\d+$/.test(arg)) usePick(arg); break;
     case 'unpick': usePick(null); break;
     case 'close': hidePanel(); break;
@@ -849,11 +858,17 @@ ipcMain.on('panel', (e, name, arg) => {
 
 // the record's search: results go back to the panel
 let searchSeq = 0;
-async function searchFromPanel(q, to) {
+async function searchFromPanel(arg, to) {
+  const { q, auto } = arg || {}; // auto: the playing song's name, filled in for you, so not a line from it
   const seq = ++searchSeq;
-  const items = await searchLyrics(String(q || '').slice(0, 200), media?.duration || 0).catch(() => null);
+  const items = await searchLyrics(String(q || '').slice(0, 200), media?.duration || 0, !media?.title, !auto).catch(() => null);
   if (seq !== searchSeq || to.isDestroyed()) return; // a newer search took over, or the window closed
   to.send('results', { items, current: media && media.title ? pickFor(media) : null });
+}
+// Nothing playing: a song clicked in the search opens in YouTube's search. Leizer then hears it like any other song.
+function playSong(arg) {
+  const words = `${(arg && arg.title) || ''} ${(arg && arg.artist) || ''}`.trim().slice(0, 200).toWellFormed();
+  if (words) shell.openExternal(`https://www.youtube.com/results?search_query=${encodeURIComponent(words)}`).catch(() => toast('Couldn’t open YouTube'));
 }
 // use the lyrics picked from the search for this song from now on (null: go back to finding them automatically)
 async function usePick(id) {
@@ -889,6 +904,7 @@ function toast(text) { send('toast', text); }
 // The media bridge reads Windows' "now playing" info. The installed app ships it as a bundled
 // .exe (no Python needed); from source it uses that build if present, else python.
 function bridgeCommand() {
+  if (mac.isMac) return mac.bridgeCommand();
   const exe = app.isPackaged
     ? path.join(process.resourcesPath, 'bridge', 'media_bridge.exe')
     : path.join(__dirname, 'bridge', 'media_bridge', 'media_bridge.exe');
@@ -914,7 +930,7 @@ function startBridge() {
 async function onBridgeLine(line) {
   let msg;
   try { msg = JSON.parse(line); } catch { return; }
-  const s = msg.state;
+  const s = mac.isMac ? mac.macState(msg) : msg.state;
   const wasPlaying = !!media?.playing;
   media = s;
   if (!!s?.playing !== wasPlaying) pushPanel(); // the record turns only while something plays
@@ -962,7 +978,9 @@ async function showLyrics(key) {
   // translation: from the lyrics in their own script, matched to the shown lines by time
   const to = settings.translate;
   if (!to) return;
-  const tr = await translator.translateSong(key, lyrics.lines.map((l) => l.text), to).catch((e) => (console.error('translate failed', e.message), null));
+  const song = media, own = lyrics.lines;
+  const find = () => findTranslation(song, own, to); // one somebody already made, before asking Google
+  const tr = await translator.translateSong(key, own.map((l) => l.text), to, find).catch((e) => (console.error('translate failed', e.message), null));
   if (key !== currentKey || settings.translate !== to || !tr || !tr.lines) return;
   const byTime = new Map(lyrics.lines.map((l, i) => [l.time, tr.lines[i]]));
   out = { ...out, lines: out.lines.map((l) => ({ ...l, tr: byTime.get(l.time) || null })) };
@@ -1001,6 +1019,7 @@ const TERMS_VERSION = 1;
 const termsPath = () => (app.isPackaged ? path.join(process.resourcesPath, 'TERMS.txt') : path.join(__dirname, 'TERMS.md'));
 function askTerms() {
   if (settings.acceptedTerms >= TERMS_VERSION) return true;
+  if (mac.isMac) app.focus({ steal: true }); // no Dock icon, so the question could open behind other windows
   for (;;) {
     const r = dialog.showMessageBoxSync({
       type: 'info',
@@ -1033,9 +1052,9 @@ const firstCopy = app.requestSingleInstanceLock();
 if (!firstCopy) app.quit();
 app.on('second-instance', () => {
   if (!visible) toggle();
-  toast('Leizer is already running (tray icon, bottom right)');
+  toast(`Leizer is already running (${mac.isMac ? 'menu bar icon, top right' : 'tray icon, bottom right'})`);
 });
-app.setAppUserModelId('com.leizer.v1');
+if (!mac.isMac) app.setAppUserModelId('com.leizer.v1');
 
 // Saved timing and settings from before the rename move over once.
 function migrateOldData() {
@@ -1063,7 +1082,7 @@ app.whenReady().then(() => {
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, fitToScreen);
   win.webContents.on('did-finish-load', () => initOverlay(win));
   layoutOverlays();
-  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')));
+  tray = new Tray(mac.trayIcon(path.join(__dirname, 'renderer', 'icon.png')));
   tray.on('click', togglePanel);
   tray.on('right-click', toggle); // right click hides the lyrics; again brings them back
   createPanel(); // ready before the first click, so it opens instantly

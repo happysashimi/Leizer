@@ -95,12 +95,14 @@ function artistMatches(found, wanted) {
   return f.includes(w) || w.includes(f);
 }
 
+let failed = 0; // requests that didn't work: "found nothing" can't be trusted when this went up
 async function getJson(url, headers = {}) {
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
-    if (!res.ok) return null;
+    if (!res.ok) { failed++; return null; }
     return await res.json();
   } catch {
+    failed++;
     return null;
   }
 }
@@ -262,6 +264,114 @@ async function findNative(song, latin, log = null) { // log: for tests, gets eac
 }
 const NATIVE_MATCH = 0.5;
 
+// ---------- translations people already made ----------
+// NetEase keeps a Chinese translation next to many songs, and both sources sometimes have the song's
+// lyrics in another language. A version counts when it's in the wanted language and its lines
+// start when the song's own lines do.
+
+const LANG_NAME = { en: 'English', ja: 'Japanese', 'zh-CN': 'Chinese', ko: 'Korean', es: 'Spanish', fr: 'French', de: 'German', pt: 'Portuguese',
+  it: 'Italian', ru: 'Russian', id: 'Indonesian', th: 'Thai', vi: 'Vietnamese', tl: 'Tagalog', ar: 'Arabic', hi: 'Hindi', tr: 'Turkish' };
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const LANG_SCRIPT = {
+  ja: (t) => KANA.test(t), 'zh-CN': (t) => /\p{Script=Han}/u.test(t) && !KANA.test(t), ko: (t) => /\p{Script=Hangul}/u.test(t),
+  ru: (t) => /\p{Script=Cyrillic}/u.test(t), th: (t) => /\p{Script=Thai}/u.test(t), ar: (t) => /\p{Script=Arabic}/u.test(t), hi: (t) => /\p{Script=Devanagari}/u.test(t),
+};
+// languages in Latin letters are told apart by their commonest words
+const COMMON = Object.fromEntries(Object.entries({
+  en: "the you and my your is it of that in this with are for don't what we all be i'm it's",
+  es: 'que de el la y en un una mi tu los no es por con para te se',
+  fr: "que de le la et les un une je tu est pas dans mon pour des c'est j'ai",
+  de: 'ich du und die der das ist nicht ein mich wir es zu mein dich in auf',
+  pt: 'que de o a e um uma eu você não meu em do da para é se com',
+  it: 'che di il la e un una non mi ti è per sei io con del ma',
+  id: 'yang dan di aku kau kamu ini itu tak tidak ku untuk dengan akan ada',
+  vi: 'em anh và là không một những của người cho có trong khi đã yêu',
+  tl: 'ang ng sa na ako ikaw ko mo at ay hindi mga kung lang',
+  tr: 've bir bu ben sen için ne değil gibi beni seni çok var yok',
+}).map(([l, w]) => [l, new Set(w.split(' '))]));
+
+function inLanguage(texts, to) {
+  const lines = texts.filter((t) => /\p{L}/u.test(t || ''));
+  if (!lines.length) return false;
+  if (LANG_SCRIPT[to]) return lines.filter(LANG_SCRIPT[to]).length / lines.length >= 0.6;
+  const words = lines.join(' ').toLowerCase().replace(/’/g, "'").split(/[^\p{L}']+/u).filter(Boolean);
+  const share = (l) => words.filter((w) => COMMON[l].has(w)).length / words.length;
+  return share(to) >= 0.12 && Object.keys(COMMON).every((l) => l === to || share(l) < share(to));
+}
+
+// Lays a translated version over the song by time, allowing for a version that runs a little early or late.
+// Returns a translation (or null) per line, or null when it doesn't fit.
+function layOver(lines, version, to) {
+  const right = LANG_SCRIPT[to] || ((t) => !NATIVE.test(t));
+  const theirs = version.filter((l) => /\p{L}/u.test(l.text) && right(l.text));
+  const sung = lines.filter((l) => /\p{L}/u.test(l.text));
+  if (sung.length < 5 || theirs.length < 5) return null;
+  let best = null;
+  for (let step = 0; step <= 60; step++) {
+    const shift = (step % 2 ? 1 : -1) * Math.ceil(step / 2) * 0.1; // no shift first, then up to 3 s either way
+    const used = new Map(); // their line -> the song's line
+    const out = lines.map((l, at) => {
+      if (!/\p{L}/u.test(l.text)) return null;
+      let k = -1, gap = 0.5;
+      theirs.forEach((v, i) => { const d = Math.abs(v.time + shift - l.time); if (d < gap && !used.has(i)) { gap = d; k = i; } });
+      if (k < 0) return null;
+      used.set(k, at);
+      return theirs[k].text;
+    });
+    if (!best || used.size > best.n) best = { n: used.size, out, used, shift };
+  }
+  if (best.n / sung.length < 0.75 || best.n / theirs.length < 0.6) return null; // another song, or cut up differently
+  const got = best.out.filter(Boolean);
+  const same = lines.filter((l, i) => best.out[i] && norm(best.out[i]) === norm(l.text)).length;
+  if (same / got.length >= 0.5 || !inLanguage(got, to)) return null;
+  // a line they cut in two: the second half goes with the first, unless the song has a line of its own there
+  let at = -1;
+  theirs.forEach((v, i) => {
+    if (best.used.has(i)) { at = best.used.get(i); return; }
+    const next = at < 0 ? null : lines.find((l, j) => j > at && l.time > lines[at].time);
+    if (at >= 0 && (next ? v.time + best.shift < next.time - 0.5 : v.time + best.shift < lines[at].time + 10)) best.out[at] += ` ${v.text}`;
+  });
+  return { lines: best.out, fit: best.n / sung.length };
+}
+
+// Returns { lines: [translation or null per line], source }, or null when nobody has one.
+// Throws when nothing turned up but a request failed: worth looking again another time.
+async function findTranslation(song, lines, to) {
+  // nothing to translate (a song that's half Korean, half English still has something)
+  if (inLanguage(lines.map((l) => l.text), to) && (LANG_SCRIPT[to] || nativeShare(lines) < 0.2)) return null;
+  const duration = Math.round(song.duration || 0);
+  const gs = guesses(song).slice(0, 3);
+  const artist = cleanArtist(song.artist);
+  const before = failed;
+  const near = (c) => !duration || !c.duration || Math.abs(c.duration - duration) <= 4;
+  const best = (found) => found.filter(Boolean).sort((a, b) => b.fit - a.fit)[0] || null;
+
+  const fromNetease = async () => {
+    const seen = new Set();
+    const cands = (await Promise.all(gs.map((g) => neteaseSearch(g, true)))).flat()
+      .filter((c) => near(c) && !seen.has(c.id) && seen.add(c.id)).slice(0, 6);
+    const found = await Promise.all(cands.map(async (c) => {
+      const d = await getJson(`https://music.163.com/api/song/lyric?id=${c.id}&lv=1&tv=1`, NETEASE_HEADERS);
+      const texts = [d && d.tlyric && d.tlyric.lyric, d && d.lrc && d.lrc.lyric].filter(Boolean);
+      return best(texts.map((t) => layOver(lines, parseLrc(t), to)));
+    }));
+    const hit = best(found);
+    return hit && { ...hit, source: 'NetEase' };
+  };
+  const fromLrclib = async () => {
+    const cands = (await Promise.all([
+      ...gs.map((g) => lrclibSearch(g)),
+      ...gs.map((g) => lrclibQuery(`${g.title} ${LANG_NAME[to] || ''}`)),
+      ...(artist ? [lrclibQuery(artist)] : []),
+    ])).flat().filter(near);
+    const hit = best([...new Set(cands.map((c) => c.lyrics()))].map((t) => layOver(lines, parseLrc(t), to)));
+    return hit && { ...hit, source: 'LRCLIB' };
+  };
+  const hit = best(await Promise.all([fromNetease(), fromLrclib()]));
+  if (!hit && failed > before) throw new Error('a search failed');
+  return hit;
+}
+
 // ---------- searching by hand (the record in the tray panel) ----------
 // Lyrics picked from a search are remembered per song, and win over everything else.
 
@@ -278,11 +388,56 @@ function scriptOf(text) {
   return romanisedKind(parseLrc(text)) ? 'Romanised' : 'Latin';
 }
 
+// Searching by a line you remember. NetEase looks inside the lyrics (LRCLIB only knows titles and artists);
+// the song's own lyrics then have to really have the line, give or take a misheard word.
+const SHORT = { re: ' are', m: ' am', ll: ' will', ve: ' have' }; // "you are" finds "you're", and so does "youre"
+const tokens = (t) => (t || '').normalize('NFKC').toLowerCase()
+  .replace(/(?<=\p{L})['’](re|m|ll|ve)\b/gu, (_, x) => SHORT[x]).replace(/\b(you|they)re\b/g, '$1 are').replace(/\bim\b/g, 'i am').replace(/\b(i|you|they)ve\b/g, '$1 have').replace(/['’]/g, '')
+  .match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{M}\p{N}]+/gu) || [];
+const pairs = (ts) => ts.slice(1).map((t, i) => `${ts[i]} ${t}`);
+const LINE_MATCH = 0.6; // share of the typed word pairs a line (or up to three in a row) must have
+function lineWith(lines, want) {
+  const sung = lines.filter((l) => l.text);
+  let best = null;
+  for (let i = 0; i < sung.length; i++) {
+    for (let n = 1; n <= 3 && i + n <= sung.length; n++) {
+      const text = sung.slice(i, i + n).map((l) => l.text).join(' ');
+      const has = new Set(pairs(tokens(text)));
+      const score = want.filter((p) => has.has(p)).length / want.length;
+      if (score > (best ? best.score : 0) || (best && score === best.score && text.length < best.text.length)) best = { score, text };
+    }
+  }
+  return best && best.score >= LINE_MATCH ? best : null;
+}
+async function searchByLine(q) {
+  const ts = tokens(q);
+  if (ts.length < (CJK.test(q) ? 4 : 3)) return []; // a word or two is in every other song
+  // NetEase wants it spelled as in the lyrics: "you are" also goes out as "you're"
+  const short = q.replace(/\b(you|we|they) are\b/gi, "$1're").replace(/\bi am\b/gi, "I'm").replace(/\b(i|you|we|they) have\b/gi, "$1've").replace(/\b(i|you|we|they|he|she|it) will\b/gi, "$1'll");
+  const found = await Promise.all([...new Set([q, short])].map((s) => getJson(`https://music.163.com/api/search/get?${new URLSearchParams({ s, type: '1006', limit: '20' })}`, NETEASE_HEADERS)));
+  const lists = found.map((d) => (d && d.result && d.result.songs) || []);
+  const all = lists[0].flatMap((s, i) => [s, lists[1] && lists[1][i]]).concat(lists[1] ? lists[1].slice(lists[0].length) : []).filter(Boolean); // taking turns
+  const seen = new Set();
+  const songs = all.filter((s) => { const k = songKey(s.name, s.artists.map((a) => a.name).join(', ')); return !seen.has(k) && seen.add(k); }).slice(0, 10);
+  const want = pairs(ts);
+  const hits = await Promise.all(songs.map(async (s) => {
+    const found = await lyricsById(`netease:${s.id}`).catch(() => null);
+    const line = found && lineWith(found.lines, want);
+    return line && { id: `netease:${s.id}`, title: s.name, artist: s.artists.map((a) => a.name).join(', '), duration: Math.round(s.duration / 1000), script: null, from: 'NetEase', line: line.text, score: line.score };
+  }));
+  return hits.filter(Boolean).sort((a, b) => Math.round(b.score * 5) - Math.round(a.score * 5)); // else NetEase's own order
+}
+const songKey = (title, artist) => `${norm(title)}|${norm(artist)}`;
+
 // LRCLIB and NetEase together, the ones closest to the song's length first
-async function searchLyrics(query, duration = 0) {
+// sure: looking for a song to play, not for a version of its lyrics. Each song once, and only with lyrics:
+// NetEase lists songs whether or not it has their lyrics, so look, and keep only the ones that do
+// byLine: the words may also be a line from the song
+async function searchLyrics(query, duration = 0, sure = false, byLine = false) {
   const q = (query || '').trim();
   if (!q) return [];
-  const [lr, ne] = await Promise.all([
+  const [heard, lr, ne] = await Promise.all([
+    byLine ? searchByLine(q) : [],
     getJson(`https://lrclib.net/api/search?${new URLSearchParams({ q })}`),
     getJson(`https://music.163.com/api/search/get?${new URLSearchParams({ s: q, type: '1', limit: '10' })}`, NETEASE_HEADERS),
   ]);
@@ -296,13 +451,30 @@ async function searchLyrics(query, duration = 0) {
   ];
   // the same lyrics are often uploaded many times: keep one per title, artist and length
   const seen = new Set();
-  const unique = items.filter((i) => { const k = `${norm(i.title)}|${norm(i.artist)}|${i.duration}|${i.script}`; return !seen.has(k) && seen.add(k); });
+  const unique = items.filter((i) => { const k = `${norm(i.title)}|${norm(i.artist)}${sure ? '' : `|${i.duration}|${i.script}`}`; return !seen.has(k) && seen.add(k); });
   // the ones whose title and artist match the search first, then the ones closest to the song's length
   const wordsOf = (t) => (t || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const words = wordsOf(query);
   const match = (i) => { const t = new Set(wordsOf(`${i.title} ${i.artist}`)); return Math.round(4 * words.filter((w) => t.has(w)).length / (words.length || 1)); };
   unique.sort((a, b) => match(b) - match(a) || (duration ? Math.abs(a.duration - duration) - Math.abs(b.duration - duration) : 0));
-  return unique.slice(0, 30);
+  const top = unique.slice(0, 30);
+  if (!sure) return blend(heard, top, match, q);
+  const has = await Promise.all(top.map((i) => i.from !== 'NetEase' || lyricsById(i.id).then(Boolean, () => false)));
+  return blend(heard, top.filter((_, n) => has[n]), match, q);
+}
+// Songs with the typed line come first. Three or four words could just as well be a title, so there the
+// songs called exactly that take turns with them.
+function blend(heard, titled, match, q) {
+  if (!heard.length) return titled;
+  const known = new Set(heard.map((h) => songKey(h.title, h.artist)));
+  const rest = titled.filter((i) => !known.has(songKey(i.title, i.artist)));
+  // "blinding lights the weeknd": a title and its artist, not a line
+  const typed = tokens(q), has = (words, t) => tokens(t).length > 0 && tokens(t).every((w) => words.includes(w));
+  if (titled.some((i) => match(i) === 4 && has(typed, i.title) && has(typed, i.artist))) return titled;
+  const exact = typed.length < 5 ? rest.filter((i) => match(i) === 4) : [];
+  const out = [];
+  for (let i = 0; i < Math.max(heard.length, exact.length); i++) out.push(...[exact[i], heard[i]].filter(Boolean));
+  return [...out, ...rest.filter((i) => !exact.includes(i))].slice(0, 30);
 }
 
 async function lyricsById(id) {
@@ -369,4 +541,4 @@ function splitTitle(raw) {
   return { main, sub: subs.join('  ·  ') };
 }
 
-module.exports = { setLocalDir, findLyrics, searchLyrics, lyricsById, setPicks, pickFor, forget, findNative, NATIVE_MATCH, guesses, clean, parseLrc, splitTitle };
+module.exports = { setLocalDir, findLyrics, searchLyrics, lyricsById, setPicks, pickFor, forget, findNative, findTranslation, inLanguage, layOver, NATIVE_MATCH, guesses, clean, parseLrc, splitTitle };

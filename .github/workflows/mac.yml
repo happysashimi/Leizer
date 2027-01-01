@@ -1,0 +1,48 @@
+# Builds the Mac version on GitHub's Macs, checks that it starts, and keeps the .dmg files as a download.
+name: Mac build
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: bash build-bridge-mac.sh
+      - name: Can it read what's playing?
+        run: /usr/bin/perl bridge/mac/mediaremote-adapter.pl "$PWD/bridge/mac/MediaRemoteAdapter.framework" "$PWD/bridge/mac-test/MediaRemoteAdapterTestClient" test
+      - run: npm run dist:mac
+      - name: Does the app start and stay up?
+        run: |
+          DATA="$HOME/Library/Application Support/Leizer v1"
+          mkdir -p "$DATA"
+          echo '{"acceptedTerms":1,"askedScreen":true}' > "$DATA/settings.json"
+          APP="dist/mac-arm64/Leizer v1.app"
+          codesign --verify --deep --strict "$APP"
+          "$APP/Contents/MacOS/Leizer v1" > app.log 2>&1 &
+          PID=$!
+          sleep 20
+          screencapture -x screen.png || true
+          cat app.log
+          kill -0 $PID
+          pgrep -f mediaremote-adapter.pl
+          ! grep -q "media bridge exited" app.log
+          test ! -f "$DATA/errors.log"
+          kill $PID
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: leizer-mac
+          path: |
+            dist/*.dmg
+            screen.png
+            app.log
